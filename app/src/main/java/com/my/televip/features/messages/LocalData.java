@@ -41,7 +41,16 @@ public final class LocalData {
     }
     public static boolean archiving() {return ConfigManager.durableDeletedMessages!=null&&ConfigManager.durableDeletedMessages.isEnable();}
     private static boolean remembering() {return ConfigManager.localReadPosition!=null&&ConfigManager.localReadPosition.isEnable();}
-    public static void issue(Throwable error) {lastIssue=error instanceof IllegalArgumentException?"InvalidArchive": "LocalDataIssue";Logger.e(error);}
+    public static void issue(Throwable error) {
+        if (error instanceof LocalStateStore.ArchiveCapacityException) {
+            boolean first = !"ArchiveAtCapacity".equals(lastIssue);
+            lastIssue = "ArchiveAtCapacity";
+            if (first) Logger.w("Archive capacity reached");
+            return;
+        }
+        lastIssue = error instanceof IllegalArgumentException ? "InvalidArchive" : "LocalDataIssue";
+        Logger.e(error);
+    }
     public static synchronized void initCleanup() {
         if(!cleanup){
             MessageStorage.post(()->{try{store().loadPositions();}catch(Throwable error){issue(error);}});
@@ -109,7 +118,16 @@ public final class LocalData {
             String text=message.getMessage();int date=XposedHelpers.getIntField(message.get_Message(),Obfuscate.getFieldName("TLRPC$Message","date"));
             LocalStateStore.Record row=new LocalStateStore.Record(account,dialog,id,date,System.currentTimeMillis(),text==null?"":text,payload);
             int charge=reserved;
-            MessageStorage.post(()->{try{store().save(session,row);}catch(Throwable error){issue(error);}finally{captureBytes.release(charge);}});queued=true;
+            MessageStorage.post(() -> {
+                try {
+                    if (store().save(session, row) && "ArchiveAtCapacity".equals(lastIssue)) lastIssue = null;
+                } catch (Throwable error) {
+                    issue(error);
+                } finally {
+                    captureBytes.release(charge);
+                }
+            });
+            queued = true;
         }catch(Throwable error){issue(error);}finally{if(!queued&&reserved>0)captureBytes.release(reserved);}
     }
     private static final class ChatKey {

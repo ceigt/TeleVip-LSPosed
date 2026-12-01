@@ -148,6 +148,7 @@
   "ArchiveAccountChanged": "The account changed. Choose the file again on the intended account.",
   "InvalidArchive": "This is not a valid supported archive for the current account, or it exceeds the size limit.",
   "LocalDataIssue": "Local storage needs attention. Recording may be paused if the archive is full. Export or remove unwanted copies; existing data is not silently discarded.",
+  "ArchiveAtCapacity": "The deleted-message archive has reached its capacity. Export copies you want to keep, then remove unwanted copies to make room for new ones.",
   "Desc_LocalReadPosition": "Off by default. Resume the last visible message in chats where read receipts are hidden, separately per account and topic. Sends no read request. Restart after changing.",
   "Desc_DurableDeletedMessages": "Off by default. Requires Show deleted messages. Keeps future captured deletions in the separate copies page; up to 10,000 copies / 16 MiB. At the limit recording stops rather than deleting older copies. Secret/expiring media is excluded. Restart after changing.",
   "Desc_ExtendedContentSaving": "Off by default. Also enable Remove content-saving restrictions. Temporarily relax local message/private-chat checks while building menus or opening ordinary media; original metadata is restored. Does not send forwarded copies or unlock server permissions. Restart after changing.",

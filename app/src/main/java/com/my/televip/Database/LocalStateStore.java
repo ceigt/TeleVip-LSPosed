@@ -18,6 +18,15 @@ import java.nio.charset.StandardCharsets;
 public final class LocalStateStore extends SQLiteOpenHelper {
     public static final int MAX_RECORDS = 10000, MAX_PAYLOAD = 1024 * 1024, MAX_TEXT = 65536;
     public static final long MAX_BYTES = 16L * 1024 * 1024, MAX_BACKUP_BYTES = 48L * 1024 * 1024;
+    public static final class ArchiveCapacityException extends IllegalStateException {
+        public ArchiveCapacityException() {
+            super("Archive capacity reached");
+        }
+
+        @Override public synchronized Throwable fillInStackTrace() {
+            return this;
+        }
+    }
     private final SharedPreferences cleanup;
     private final Object sessionLock = new Object();
     private final Set<Long> revoked = ConcurrentHashMap.newKeySet();
@@ -109,7 +118,7 @@ public final class LocalStateStore extends SQLiteOpenHelper {
         if(forgotten(db,record)||scalar(db,"SELECT COUNT(*) FROM archive WHERE account=? AND dialog=? AND mid=?",args(record.account,record.dialog,record.id))!=0)return false;
         long size=scalar(db,"SELECT bytes FROM archive_usage WHERE singleton=1",null);
         if(scalar(db,"SELECT entries FROM archive_usage WHERE singleton=1",null)>=MAX_RECORDS||size+record.payload.length+record.text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX_BYTES)
-            throw new IllegalStateException("Archive full; export and remove unwanted copies before saving more");
+            throw new ArchiveCapacityException();
         ContentValues v=new ContentValues();v.put("account",record.account);v.put("dialog",record.dialog);v.put("mid",record.id);v.put("date",record.date);
         v.put("captured",record.captured);v.put("text",record.text);v.put("payload",record.payload);
         return db.insertOrThrow("archive",null,v)!=-1;

@@ -9,7 +9,7 @@ android {
         applicationId "org.televip"
         minSdk 27
         targetSdk 36
-        versionCode 370
+        versionCode 371
         versionName "26.12.01"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

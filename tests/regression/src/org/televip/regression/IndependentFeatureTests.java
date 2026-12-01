@@ -7,6 +7,7 @@ import com.my.televip.features.other.BooleanFieldScope;
 import com.my.televip.settings.SettingsSearch;
 import com.my.televip.Configs.ConfigManager;
 import com.my.televip.messages.MessageStorage;
+import com.my.televip.logging.Logger;
 import com.my.televip.virtuals.messenger.MessagesStorage;
 import com.my.televip.virtuals.tgnet.NativeByteBuffer;
 import com.my.televip.virtuals.tgnet.TLRPC;
@@ -98,7 +99,24 @@ final class IndependentFeatureTests {
         try{
             byte[] large=new byte[LocalStateStore.MAX_PAYLOAD];
             for(int n=1;n<=15;n++)check(full.save(new LocalStateStore.Record(101,-99,n,100,1000,"x",large)),"bounded archive insert");
-            rejects(()->full.save(new LocalStateStore.Record(101,-99,16,100,1000,"x",large)),"archive exceeded byte budget");
+            String previousIssue = LocalData.lastIssue;
+            int warnings = Logger.warnings.get(), errors = Logger.errors.get();
+            LocalData.lastIssue = null;
+            try {
+                for (int id = 16; id <= 17; id++) {
+                    try {
+                        full.save(new LocalStateStore.Record(101, -99, id, 100, 1000, "x", large));
+                        throw new AssertionError("archive exceeded byte budget");
+                    } catch (LocalStateStore.ArchiveCapacityException capacity) {
+                        LocalData.issue(capacity);
+                    }
+                }
+                check("ArchiveAtCapacity".equals(LocalData.lastIssue), "archive capacity status missing");
+                check(Logger.warnings.get() == warnings + 1 && Logger.errors.get() == errors,
+                        "repeated archive capacity logged as exceptions");
+            } finally {
+                LocalData.lastIssue = previousIssue;
+            }
             check(full.records(101).size()==15,"full archive silently evicted data");
             rejects(()->full.save(new LocalStateStore.Record(101,-99,17,100,1000,"x",new byte[LocalStateStore.MAX_PAYLOAD+1])),"oversized payload accepted");
         }finally{full.close();context.deleteDatabase(new File(dir,"full.db").toString());}
