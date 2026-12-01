@@ -9,8 +9,8 @@ android {
         applicationId "org.televip"
         minSdk 27
         targetSdk 36
-        versionCode 369
-        versionName "26.11.24"
+        versionCode 370
+        versionName "26.12.01"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -37,7 +37,6 @@ android {
 dependencies {
     implementation(libs.jcal)
     compileOnly("io.github.libxposed:api:102.0.0")
-    implementation(libs.gson)
     implementation(libs.appcompat)
     implementation(libs.material)
 }

@@ -116,10 +116,15 @@ public final class RuntimeMappings {
         }
     }
     private static void write(File file, String value) throws IOException {
-        File tmp = new File(file.getPath() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(value.getBytes(StandardCharsets.UTF_8)); out.getFD().sync();
+        File tmp = File.createTempFile("mapping-", ".tmp", file.getParentFile());
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(value.getBytes(StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(file)) throw new IOException("Mapping cache rename failed");
+        } finally {
+            tmp.delete();
         }
-        if (!tmp.renameTo(file)) { tmp.delete(); throw new IOException("Mapping cache rename failed"); }
     }
 }

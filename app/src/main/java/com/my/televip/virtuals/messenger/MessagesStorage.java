@@ -3,6 +3,7 @@ package com.my.televip.virtuals.messenger;
 import com.my.televip.Class.ClassLoad;
 import com.my.televip.Class.ClassNames;
 import com.my.televip.obfuscate.Obfuscate;
+import com.my.televip.obfuscate.RuntimeMappings;
 import com.my.televip.virtuals.SQLite.SQLiteDatabase;
 
 import com.my.televip.compat.XposedHelpers;
@@ -20,11 +21,21 @@ public class MessagesStorage {
     }
 
     public SQLiteDatabase getDatabase() {
+        if (RuntimeMappings.active().resolveMethod("MessagesStorage", "getDatabase") == null
+                && RuntimeMappings.active().resolveField("MessagesStorage", "database") != null) {
+            return new SQLiteDatabase(XposedHelpers.getObjectField(messagesStorage,
+                    Obfuscate.getFieldName("MessagesStorage", "database")));
+        }
 
         return new SQLiteDatabase(XposedHelpers.callMethod(messagesStorage, Obfuscate.getMethodName("MessagesStorage", "getDatabase")));
     }
 
     public DispatchQueue getStorageQueue() {
+        if (RuntimeMappings.active().resolveMethod("MessagesStorage", "getStorageQueue") == null
+                && RuntimeMappings.active().resolveField("MessagesStorage", "storageQueue") != null) {
+            return new DispatchQueue(XposedHelpers.getObjectField(messagesStorage,
+                    Obfuscate.getFieldName("MessagesStorage", "storageQueue")));
+        }
 
         return new DispatchQueue(XposedHelpers.callMethod(messagesStorage, Obfuscate.getMethodName("MessagesStorage", "getStorageQueue")));
     }

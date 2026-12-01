@@ -62,13 +62,17 @@ public final class ContentSavingScope {
                         @Override protected void beforeMethod(MethodHookParam p){scope.enter(p);try{if(enabled())message(p.args[0]);}catch(Throwable error){Logger.e(error);}}
                         @Override protected void afterMethod(MethodHookParam p){scope.exit(p);}
                     });
-            HMethod.hookMethod(ClassLoad.getClass(ClassNames.PHOTO_VIEWER),Obfuscate.getMethodName("PhotoViewer","setIsAboutToSwitchToIndexIZZZ"),int.class,boolean.class,boolean.class,boolean.class,new BaseMethodHook(){
+            HMethod.hookMethod(ClassLoad.getClass(ClassNames.PHOTO_VIEWER),Obfuscate.getMethodName("PhotoViewer","setIsAboutToSwitchToIndex"),
+                    ArgsResolver.merge("setIsAboutToSwitchToIndex",new Class[]{int.class,boolean.class,boolean.class,boolean.class},new BaseMethodHook(){
                 @Override protected void beforeMethod(MethodHookParam p){scope.enter(p);try{
-                    if(!enabled())return;List<?> messages=(List<?>)XposedHelpers.getObjectField(p.thisObject,Obfuscate.getFieldName("PhotoViewer","imagesArr"));int index=(int)p.args[0];
+                    if(!enabled())return;
+                    List<?> messages=(List<?>)XposedHelpers.getObjectField(p.thisObject,Obfuscate.getFieldName("PhotoViewer","imagesArr"));
+                    int index=-1;
+                    for(Object arg:p.args)if(arg instanceof Integer){index=(int)arg;break;}
                     if(messages!=null&&index>=0&&index<messages.size())message(messages.get(index));
                 }catch(Throwable error){Logger.e(error);}}
                 @Override protected void afterMethod(MethodHookParam p){scope.exit(p);}
-            });
+            }));
             HMethod.hookMethod(ClassLoad.getClass(ClassNames.CHAT_ACTIVITY),Obfuscate.getMethodName("ChatActivity","isPeerNoForwards"),new BaseMethodHook(){
                 @Override protected void beforeMethod(MethodHookParam p){
                     if(!enabled())return;

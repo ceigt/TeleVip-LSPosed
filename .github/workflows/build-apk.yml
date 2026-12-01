@@ -3,9 +3,9 @@ name: Build APK
 on:
   push:
     branches: ['main', 'telegram-12.10.5']
-    paths: ['app/**', 'settingsadapter/**', 'gradle/**', 'build.gradle', 'settings.gradle', 'gradle.properties', 'tests/release/**', '.github/workflows/**', '.github/scripts/**']
+    paths: ['app/**', 'settingsadapter/**', 'gradle/**', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradlew', 'gradlew.bat', 'tests/compat/**', 'tests/regression/**', 'tests/release/**', '.github/workflows/**', '.github/scripts/**']
   pull_request:
-    paths: ['app/**', 'settingsadapter/**', 'gradle/**', 'build.gradle', 'settings.gradle', 'gradle.properties', 'tests/release/**', '.github/workflows/**', '.github/scripts/**']
+    paths: ['app/**', 'settingsadapter/**', 'gradle/**', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradlew', 'gradlew.bat', 'tests/compat/**', 'tests/regression/**', 'tests/release/**', '.github/workflows/**', '.github/scripts/**']
   workflow_dispatch:
 
 permissions:

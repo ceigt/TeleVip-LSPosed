@@ -11,8 +11,19 @@ final class FeatureShapeAudit {
         errors.addAll(stories(index, mapping));
         errors.addAll(upstreamUi(index, mapping));
         errors.addAll(adaptedRoutes(index, mapping));
+        errors.addAll(storageAccess(index, mapping));
         if ("org.telegram.messenger".equals(packageName)) {
             errors.addAll(independent(index, mapping));
+            DexClass download = cls(index, mapping, "org.telegram.messenger.FileLoadOperation");
+            Set<String> parameters = new HashSet<>();
+            for (String[] spec : new String[][]{{"downloadChunkSizeBig", "I"}, {"maxCdnParts", "I"},
+                    {"maxDownloadRequests", "IB"}, {"maxDownloadRequestsBig", "IB"}}) {
+                String name = mapping.resolveField("FileLoadOperation", spec[0]);
+                downloadField(download, name, spec[1], errors);
+                DexClass.Field field = download == null || name == null ? null : download.fieldNamed(name);
+                if (!parameters.add(name) || field != null && (field.accessFlags & 0x10) != 0)
+                    errors.add("Invalid writable download parameter: " + spec[0]);
+            }
             if (mapping.resolveMethod("FileLoadOperation", "updateDownloadByteBudget") != null) {
                 errors.addAll(downloadRotation(index, mapping));
             }
@@ -59,7 +70,7 @@ final class FeatureShapeAudit {
             {"NativeByteBuffer","buffer","Ljava/nio/ByteBuffer;"},
             {"TLRPC$TL_messages_getOutboxReadDate","peer",descriptor(mapping,"org.telegram.tgnet.TLRPC$InputPeer")},
             {"TLRPC$TL_messages_getOutboxReadDate","msg_id","I"},{"TLRPC$TL_outboxReadDate","date","I"},
-            {"TLRPC$UserFull","read_dates_private","Z"},{"MessagesController","pmReadDateExpirePeriod","I"},
+            {"TLRPC$UserFull","read_dates_private","Z"},
             {"TLRPC$Message","out","Z"},{"TLRPC$Message","unread","Z"},{"TLRPC$Message","media_unread","Z"},
             {"TLRPC$Message","send_state","I"},{"TLRPC$Message","date","I"},{"TLRPC$Message","media",descriptor(mapping,"org.telegram.tgnet.TLRPC$MessageMedia")},
             {"TLRPC$MessageMedia","ttl_seconds","I"},{"BaseFragment","arguments","Landroid/os/Bundle;"},
@@ -78,6 +89,16 @@ final class FeatureShapeAudit {
             {"TLRPC$Message","action",descriptor(mapping,"org.telegram.tgnet.TLRPC$MessageAction")},{"TLRPC$MessageAction","users","Ljava/util/ArrayList;"}
         };
         for(String[] f:fields)downloadField(cls(index,mapping,TelegramFingerprints.owners().get(f[0])),mapping.resolveField(f[0],f[1]),f[2],errors);
+        boolean relocated = mapping.resolveField("AppGlobalConfig", "pmReadDateExpirePeriod") != null;
+        String expiryOwner = relocated ? "AppGlobalConfig" : "MessagesController";
+        String expiryType = relocated ? descriptor(mapping, "org.telegram.messenger.ConfigIntValue") : "I";
+        downloadField(cls(index, mapping, TelegramFingerprints.owners().get(expiryOwner)),
+                mapping.resolveField(expiryOwner, "pmReadDateExpirePeriod"), expiryType, errors);
+        if (relocated && (!exact(index, mapping, "BaseController", "getAppGlobalConfig",
+                descriptor(mapping, "org.telegram.messenger.AppGlobalConfig"))
+                || !exact(index, mapping, "ConfigIntValue", "get", "I"))) {
+            errors.add("Missing account-owned read-date configuration");
+        }
         if(!exact(index,mapping,"ChatMessagePoll","setMessageContentIfPoll","V",descriptor(mapping,"org.telegram.messenger.MessageObject"),"Z"))errors.add("Invalid poll layout callback");
         if(!exact(index,mapping,"ChatActivity","onFragmentCreate","Z")||!exact(index,mapping,"ChatActivity","onPause","V"))errors.add("Invalid local reading lifecycle");
         if(!exact(index,mapping,"ChatMessageCell","timeString","Ljava/lang/String;",descriptor(mapping,"org.telegram.messenger.MessageObject"),descriptor(mapping,"org.telegram.messenger.MessageObject"),"Z","I"))errors.add("Invalid pre-measure message time formatter");
@@ -290,7 +311,7 @@ final class FeatureShapeAudit {
         Set<String> names = new HashSet<>();
         for (String[] field : new String[][]{
                 {"activeDownloadChunk", "I"}, {"activeDownloadRequests", "I"},
-                {"nativeDownloadBudget", "Z"}, {"downloadConnectionsCount", "I"},
+                {"nativeDownloadBudget", "Z"}, {"downloadConnectionsCount", "IB"},
                 {"totalDownloadBytes", "J"}, {"forceSmallChunk", "Z"}, {"downloadStory", "Z"}}) {
             String name = mapping.resolveField(key, field[0]);
             downloadField(owner, name, field[1], errors);
@@ -348,7 +369,26 @@ final class FeatureShapeAudit {
     }
     private static void downloadField(DexClass owner, String name, String type, List<String> errors) {
         DexClass.Field field = owner == null || name == null ? null : owner.fieldNamed(name);
-        if (field == null || field.isStatic() || !field.type().equals(type)) errors.add("Invalid download field: " + name);
+        if (field == null || field.isStatic() || !(field.type().equals(type)
+                || type.equals("IB") && (field.type().equals("I") || field.type().equals("B"))))
+            errors.add("Invalid instance field: " + name + " (" + type + ")");
+    }
+
+    static List<String> storageAccess(DexIndex index, Mapping mapping) {
+        List<String> errors = new ArrayList<>();
+        DexClass owner = cls(index, mapping, "org.telegram.messenger.MessagesStorage");
+        for (String[] spec : new String[][]{
+                {"getDatabase", "database", "org.telegram.SQLite.SQLiteDatabase"},
+                {"getStorageQueue", "storageQueue", "org.telegram.messenger.DispatchQueue"}}) {
+            String type = descriptor(mapping, spec[2]);
+            String name = mapping.resolveField("MessagesStorage", spec[1]);
+            if (mapping.resolveMethod("MessagesStorage", spec[0]) == null && name != null) {
+                downloadField(owner, name, type, errors);
+            } else if (!exact(index, mapping, "MessagesStorage", spec[0], type)) {
+                errors.add("Missing exact storage accessor: " + spec[0]);
+            }
+        }
+        return errors;
     }
     private static void scheduler(DexIndex index,DexClass owner,String name,boolean staticized,String[] parameters,List<String> errors) {
         int count=0;

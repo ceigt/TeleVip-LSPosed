@@ -9,6 +9,11 @@ public final class TranslationTests {
             try { GoogleTranslateTransport.parse(bad); } catch (Exception expected) { rejected = true; }
             if (!rejected) throw new AssertionError("Malformed translation accepted");
         }
-        return 5;
+        try {
+            GoogleTranslateTransport.translate("synthetic text", "en", () -> false);
+            throw new AssertionError("Cancelled translation reached the transport");
+        } catch (java.io.InterruptedIOException expected) {
+            return 6;
+        }
     }
 }

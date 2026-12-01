@@ -7,7 +7,7 @@ import java.util.Map;
 public final class StartupRequestQueue<T> {
     public enum Result { QUEUED, RELEASED, FULL }
     private final int capacity;
-    private boolean released;
+    private volatile boolean released;
     private final LinkedHashMap<Key,T> entries=new LinkedHashMap<>();
     public StartupRequestQueue(int capacity) {
         if(capacity<=0) throw new IllegalArgumentException("capacity");
@@ -20,7 +20,12 @@ public final class StartupRequestQueue<T> {
         entries.put(key,item);return Result.QUEUED;
     }
     public synchronized void cancel(Object connection,int token) {entries.remove(new Key(connection,token));}
-    public synchronized void release() {released=true;}
+    public boolean isReleased() { return released; }
+    public synchronized boolean release() {
+        if (released) return false;
+        released = true;
+        return true;
+    }
     public synchronized T poll() {
         java.util.Iterator<Map.Entry<Key,T>> iterator=entries.entrySet().iterator();
         if(!iterator.hasNext()) return null;

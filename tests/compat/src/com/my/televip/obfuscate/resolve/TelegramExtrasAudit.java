@@ -16,6 +16,7 @@ public final class TelegramExtrasAudit {
         {"TranslateController", "featureAvailable", "Z"},
         {"TranslateController", "dialogFeatureAvailable", "Z", "J"},
         {"TranslateController", "pushToTranslate", "V", "@MessageObject", "Ljava/lang/String;", "*"},
+        {"UserConfig", "clearConfig", "V"},
         {"ConnectionsManager", "sendRequest", "I", "@TLObject", "@RequestDelegate"},
         {"ConnectionsManager", "cancelRequest", "V", "I", "Z"},
         {"ConnectionsManager", "getCurrentDatacenterId", "I"},
@@ -24,8 +25,7 @@ public final class TelegramExtrasAudit {
         {"BuildVars", "useInvoiceBilling", "Z"},
         {"SmsFeeView", "setParams", "V", "Landroid/os/Bundle;", "Z"},
         {"TLRPC$TL_auth_sendCode", "serializeToStream", "V", "@OutputSerializedData"},
-        {"TLRPC$TL_codeSettings", "serializeToStream", "V", "@OutputSerializedData"},
-        {"TLRPC$TL_auth_sentCodeTypeFirebaseSms", "readParams", "V", "@InputSerializedData", "Z"}
+        {"TLRPC$TL_codeSettings", "serializeToStream", "V", "@OutputSerializedData"}
     };
     private static final String[][] FIELDS = {
         {"TL_account$initPasskeyLogin", "api_id", "I"}, {"TL_account$initPasskeyLogin", "api_hash", "Ljava/lang/String;"},
@@ -33,11 +33,12 @@ public final class TelegramExtrasAudit {
         {"TLRPC$User", "mutual_contact", "Z"},
         {"TLRPC$User", "photo", "@TLRPC$UserProfilePhoto"},
         {"TLRPC$UserProfilePhoto", "dc_id", "I"},
-        {"BuildVars", "APP_ID", "I"}, {"BuildVars", "APP_HASH", "Ljava/lang/String;"},
-        {"BuildVars", "SAFETYNET_KEY", "Ljava/lang/String;"}, {"BuildVars", "SUPPORTS_PASSKEYS", "Z"},
         {"BaseController", "currentAccount", "I"},
+        {"MessageObject", "currentAccount", "I"},
+        {"TLRPC$Message", "ttl", "I"}, {"TLRPC$Message", "ttl_period", "I"},
+        {"TLRPC$Message", "media", "@TLRPC$MessageMedia"}, {"TLRPC$MessageMedia", "ttl_seconds", "I"},
+        {"TLRPC$InputPeer", "user_id", "J"}, {"TLRPC$InputPeer", "chat_id", "J"}, {"TLRPC$InputPeer", "channel_id", "J"},
         {"TLRPC$TL_codeSettings", "allow_firebase", "Z"},
-        {"TLRPC$auth_SentCodeType", "verifiedFirebase", "Z"},
         {"TLRPC$TL_auth_sendCode", "api_id", "I"}, {"TLRPC$TL_auth_sendCode", "api_hash", "Ljava/lang/String;"},
         {"TLRPC$TL_messages_translateText", "peer", "@TLRPC$InputPeer"},
         {"TLRPC$TL_messages_translateText", "id", "Ljava/util/ArrayList;"},
@@ -75,6 +76,11 @@ public final class TelegramExtrasAudit {
                 for (int p = 0; p < params.length; p++) {
                     if (!spec[p + 3].equals("*") && !params[p].equals(descriptor(mapping, spec[p + 3]))) fit = false;
                 }
+                if (earlyIdentityRequest(spec[0])) {
+                    fit &= method.name().equals("serializeToStream")
+                            && Arrays.equals(params, new String[]{"Lorg/telegram/tgnet/OutputSerializedData;"})
+                            && type.javaName().equals(TelegramFingerprints.owners().get(spec[0]));
+                }
                 if (fit && method.isStatic() == spec[0].equals("BuildVars")) matches++;
             }
             if (matches != 1) errors.add("Telegram extra method " + spec[0] + "#" + spec[1]);
@@ -85,7 +91,8 @@ public final class TelegramExtrasAudit {
             String name = mapping.resolveField(spec[0], spec[1]);
             DexClass.Field field = name == null || type == null ? null : type.fieldNamed(name);
             if (field == null || !field.type().equals(descriptor(mapping, spec[2]))
-                    || field.isStatic() != spec[0].equals("BuildVars")) {
+                    || field.isStatic() || (earlyIdentityRequest(spec[0])
+                            && (!field.name().equals(spec[1]) || (field.accessFlags & 0x10) != 0))) {
                 errors.add("Telegram extra field " + spec[0] + "." + spec[1]);
             }
             if (name != null && !distinct.computeIfAbsent(spec[0], key -> new HashSet<>()).add(name))
@@ -109,6 +116,10 @@ public final class TelegramExtrasAudit {
                 && m.isStatic() && m.returnType().equals("V") && Arrays.equals(m.parameterTypes(), init)).count() != 1)
             errors.add("Unexpected native API identity initialization signature");
         return errors;
+    }
+
+    private static boolean earlyIdentityRequest(String owner) {
+        return owner.equals("TLRPC$TL_auth_sendCode") || owner.equals("TL_account$initPasskeyLogin");
     }
     public static void main(String[] args) throws Exception {
         if (!"org.telegram.messenger".equals(ApkPackage.of(new File(args[0])))) {

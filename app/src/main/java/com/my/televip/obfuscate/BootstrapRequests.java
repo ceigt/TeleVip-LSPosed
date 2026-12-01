@@ -10,14 +10,13 @@ import java.util.*;
 
 /** Hold outgoing requests until privacy hooks exist; scanning must not create a read-receipt gap. */
 public final class BootstrapRequests {
-    private static boolean released;
     private static boolean watchdogStarted;
 
     public static synchronized void startWatchdog() {
         if (watchdogStarted) return;
         watchdogStarted = true;
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            synchronized (pending) { if (released) return; }
+            if (pending.isReleased()) return;
             com.my.televip.diagnostics.PrivacyStatus.report("startup-timeout", "Startup timed out; selective privacy fallback active");
             release();
         }, 20000);
@@ -42,6 +41,10 @@ public final class BootstrapRequests {
         dispatch.setAccessible(true);
         boolean installed = HMethod.hookMethod(dispatch,new BaseMethodHook() {
             @Override protected void beforeMethod(MethodHookParam param) {
+                if (pending.isReleased()) {
+                    protect(param);
+                    return;
+                }
                 StartupRequestQueue.Result result=pending.offer(param.thisObject,(int)param.args[9],
                         new Pending(param.thisObject,dispatch,param.args.clone()));
                 if (result == StartupRequestQueue.Result.QUEUED) {
@@ -51,8 +54,7 @@ public final class BootstrapRequests {
                         com.my.televip.diagnostics.PrivacyStatus.report("startup-capacity", "Startup queue full; selective privacy fallback active");
                         release();
                     }
-                    if (!com.my.televip.features.ghostMode.GhostMode.isEnable)
-                        com.my.televip.features.ghostMode.PrivacyProtection.intercept(param);
+                    protect(param);
                 }
             }
         });
@@ -71,8 +73,13 @@ public final class BootstrapRequests {
         }
         Logger.l("Bootstrap network gate installed: " + dispatch.getName());
     }
+    private static void protect(com.my.televip.compat.XC_MethodHook.MethodHookParam call) {
+        if (!com.my.televip.features.ghostMode.GhostMode.isEnable)
+            com.my.televip.features.ghostMode.PrivacyProtection.intercept(call);
+    }
+
     public static void release() {
-        synchronized(pending) {if(released)return;released=true;pending.release();}
+        if (!pending.release()) return;
         int count=pending.size();
         if(count==0) return;
         com.my.televip.features.ghostMode.PrivacyProtection.post(()-> {

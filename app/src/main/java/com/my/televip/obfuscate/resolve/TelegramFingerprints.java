@@ -27,7 +27,7 @@ import java.util.Map;
  */
 public final class TelegramFingerprints {
 
-    public static final int VERSION = 36;
+    public static final int VERSION = 37;
 
     private TelegramFingerprints() {
     }
@@ -86,12 +86,12 @@ public final class TelegramFingerprints {
         o.put("TLRPC$TL_textWithEntities", "org.telegram.tgnet.TLRPC$TL_textWithEntities");
         o.put("TLRPC$TL_codeSettings", "org.telegram.tgnet.TLRPC$TL_codeSettings");
         o.put("TLRPC$TL_auth_sendCode", "org.telegram.tgnet.TLRPC$TL_auth_sendCode");
-        o.put("TLRPC$TL_auth_sentCodeTypeFirebaseSms", "org.telegram.tgnet.TLRPC$TL_auth_sentCodeTypeFirebaseSms");
-        o.put("TLRPC$auth_SentCodeType", "org.telegram.tgnet.TLRPC$auth_SentCodeType");
         o.put("ActionBarMenuItem", "org.telegram.ui.ActionBar.ActionBarMenuItem");
         o.put("AndroidUtilities", "org.telegram.messenger.AndroidUtilities");
         o.put("ApplicationLoader", "org.telegram.messenger.ApplicationLoader");
         o.put("BaseController", "org.telegram.messenger.BaseController");
+        o.put("AppGlobalConfig", "org.telegram.messenger.AppGlobalConfig");
+        o.put("ConfigIntValue", "org.telegram.messenger.ConfigIntValue");
         o.put("BaseFragment", "org.telegram.ui.ActionBar.BaseFragment");
         o.put("Browser", "org.telegram.messenger.browser.Browser");
         o.put("TLRPC$TL_channels_joinChannel", "org.telegram.tgnet.TLRPC$TL_channels_joinChannel");
@@ -283,11 +283,6 @@ public final class TelegramFingerprints {
         s.add(field("TL_account$initPasskeyLogin", "api_id").type("int"));
         s.add(field("TL_account$initPasskeyLogin", "api_hash").type("java.lang.String"));
         s.add(cls("org.telegram.messenger.BuildVars").from(declaringStrings("logsEnabled", "org.telegram.messenger.beta")));
-        s.add(method("BuildVars", "<clinit>").sig("void").isStatic(true).where(string("logsEnabled")));
-        s.add(field("BuildVars", "APP_ID").type("int").isStatic(true).onlyOneOfType());
-        s.add(field("BuildVars", "APP_HASH").type("java.lang.String").isStatic(true).writtenBy("BuildVars#<clinit>", 1));
-        s.add(field("BuildVars", "SAFETYNET_KEY").type("java.lang.String").isStatic(true).writtenBy("BuildVars#<clinit>", 2));
-        s.add(field("BuildVars", "SUPPORTS_PASSKEYS").type("boolean").isStatic(true).writtenBy("BuildVars#<clinit>", 2));
         s.add(method("BuildVars", "useInvoiceBilling").sig("boolean").isStatic(true).where(callsSibling("boolean")));
         s.add(cls("org.telegram.ui.LoginActivity$SmsFeeView").from(declaringMethodWhere(
                 Body.all(string("product"), string("phoneFormated"), string("phoneHash"), string("premium_days")),
@@ -323,10 +318,10 @@ public final class TelegramFingerprints {
                             .anyMatch(method -> !method.isStatic() && method.returnType().equals("V") && method.parameterTypes().length == 4);
                 }));
         s.add(method("ConnectionsManager", "sendRequest").sig("int", "org.telegram.tgnet.TLObject", "org.telegram.tgnet.RequestDelegate").isStatic(false));
-        for (String name : new String[]{"TL_messages_translateText", "TL_messages_translateResult", "TL_textWithEntities", "TL_codeSettings", "TL_auth_sendCode", "TL_auth_sentCodeTypeFirebaseSms", "auth_SentCodeType"}) {
+        for (String name : new String[]{"TL_messages_translateText", "TL_messages_translateResult", "TL_textWithEntities", "TL_codeSettings", "TL_auth_sendCode"}) {
             String full = "org.telegram.tgnet.TLRPC$" + name;
             s.add(cls(full));
-            if (!name.equals("auth_SentCodeType")) s.add(method("TLRPC$" + name, "serializeToStream").sig("void", "org.telegram.tgnet.OutputSerializedData"));
+            s.add(method("TLRPC$" + name, "serializeToStream").sig("void", "org.telegram.tgnet.OutputSerializedData"));
         }
         s.add(field("TLRPC$TL_messages_translateText", "peer").type("org.telegram.tgnet.TLRPC$InputPeer"));
         s.add(field("TLRPC$TL_messages_translateText", "id").type("java.util.ArrayList"));
@@ -336,8 +331,6 @@ public final class TelegramFingerprints {
         s.add(field("TLRPC$TL_textWithEntities", "text").type("java.lang.String"));
         s.add(field("TLRPC$TL_textWithEntities", "entities").type("java.util.ArrayList"));
         s.add(field("TLRPC$TL_codeSettings", "allow_firebase").type("boolean"));
-        s.add(field("TLRPC$auth_SentCodeType", "verifiedFirebase").type("boolean"));
-        s.add(method("TLRPC$TL_auth_sentCodeTypeFirebaseSms", "readParams").sig("void", "org.telegram.tgnet.InputSerializedData", "boolean"));
         s.add(field("TLRPC$TL_auth_sendCode", "api_id").type("int"));
         s.add(field("TLRPC$TL_auth_sendCode", "api_hash").type("java.lang.String"));
     }
@@ -364,7 +357,8 @@ public final class TelegramFingerprints {
                 .from(declaringStrings("EventLogEditedGroupTitle", "ActionUserScoredInGame"),
                         declaringStrings("&entity=song&limit=4", " featuring ")));
         s.add(cls("org.telegram.messenger.MessagesController")
-                .from(declaringStrings("inapp_update_check_delay", "saved_gifs_limit_default")));
+                .from(declaringStrings("inapp_update_check_delay", "saved_gifs_limit_default"),
+                        declaringStrings("inapp_update_check_delay", "transcribeButtonPressed", "shortcut_widget")));
         s.add(cls("org.telegram.messenger.MessagesStorage")
                 .from(declaringStrings("Try create new database = ", "DELETE FROM stickers_v2")));
         // Where those debug-only strings are stripped: the class holding hundreds of int event ids.
@@ -652,9 +646,9 @@ public final class TelegramFingerprints {
                 .writtenBy("FileLoadOperation#initializeDownload", 0));
         s.add(field("FileLoadOperation", "nativeDownloadBudget").type("boolean")
                 .writtenBy("FileLoadOperation#updateDownloadByteBudget", 0));
-        s.add(field("FileLoadOperation", "downloadConnectionsCount").type("int")
+        s.add(field("FileLoadOperation", "downloadConnectionsCount").type("int").intLike()
                 .writtenBy("FileLoadOperation#updateDownloadByteBudget", 0));
-        s.add(field("FileLoadOperation", "activeDownloadRequests").type("int")
+        s.add(field("FileLoadOperation", "activeDownloadRequests").type("int").intLike()
                 .writtenBy("FileLoadOperation#updateDownloadByteBudget", 1));
         s.add(field("FileLoadOperation", "totalDownloadBytes").type("long")
                 .readBy("FileLoadOperation#updateDownloadByteBudget", 0));
@@ -759,7 +753,8 @@ public final class TelegramFingerprints {
         s.add(method("MessagesController", "storiesEnabled").sig("boolean")
                 .where(touchesFieldSymbol("MessagesController.storiesPosting")));
         s.add(method("MessagesController", "storyEntitiesAllowed").sig("boolean")
-                .where(touchesFieldSymbol("MessagesController.storiesEntities")));
+                .where((r, m) -> touchesFieldSymbol(r.cls("org.telegram.messenger.AppGlobalConfig") == null
+                        ? "MessagesController.storiesEntities" : "AppGlobalConfig.storiesEntities").test(r, m)));
         s.add(method("MessagesController", "storyEntitiesAllowedO").named("storyEntitiesAllowed")
                 .sig("boolean", "org.telegram.tgnet.TLRPC$User")
                 .where(string("premium"), touchesField("org.telegram.tgnet.TLRPC$User", "premium")));
@@ -827,6 +822,23 @@ public final class TelegramFingerprints {
         s.add(field("TLRPC$UserFull", "read_dates_private").type("boolean"));
         for(String flag:new String[]{"out", "unread", "media_unread"})s.add(field("TLRPC$Message",flag).type("boolean"));
         s.add(field("MessagesController", "pmReadDateExpirePeriod").type("int").keyedBy("MessagesController#<init>", "pmReadDateExpirePeriod"));
+        s.add(cls("org.telegram.messenger.AppGlobalConfig")
+                .from(declaringStrings("pmReadDateExpirePeriod", "saved_gifs_limit_default", "storiesEntities"))
+                .where((r, c) -> "Ljava/lang/Object;".equals(c.superclass)));
+        s.add(method("BaseController", "getAppGlobalConfig").isStatic(false)
+                .sig("org.telegram.messenger.AppGlobalConfig"));
+        s.add(method("AppGlobalConfig", "<init>").sig("void", "int"));
+        s.add(field("AppGlobalConfig", "pmReadDateExpirePeriod")
+                .keyedBy("AppGlobalConfig#<init>", "pmReadDateExpirePeriod"));
+        s.add(field("AppGlobalConfig", "storiesEntities")
+                .keyedBy("AppGlobalConfig#<init>", "storiesEntities"));
+        s.add(cls("org.telegram.messenger.ConfigIntValue").from(r -> {
+            com.my.televip.obfuscate.dex.DexClass.Field field = r.fields.get("AppGlobalConfig.pmReadDateExpirePeriod");
+            if (field == null) return null;
+            com.my.televip.obfuscate.dex.DexClass type = r.index.byDescriptor(field.type());
+            return type == null ? java.util.Collections.emptyList() : java.util.Collections.singletonList(type);
+        }));
+        s.add(method("ConfigIntValue", "get").isStatic(false).sig("int"));
         s.add(method("ChatMessageCell", "timeString").named("timeString").isStatic(true)
                 .sig("java.lang.String", "org.telegram.messenger.MessageObject", "org.telegram.messenger.MessageObject", "boolean", "int"));
         s.add(method("MessagesController", "deleteMessagesByPush").named("deleteMessagesByPush").isStatic(false)
@@ -1306,7 +1318,7 @@ public final class TelegramFingerprints {
                 .sig("void", "int", "boolean", "boolean"));
         // A look-alike (int, boolean, boolean, boolean) exists; only this one names YouTube videos.
         s.add(method("PhotoViewer", "setIsAboutToSwitchToIndexIZZZ").named("setIsAboutToSwitchToIndex")
-                .sig("void", "int", "boolean", "boolean", "boolean").where(string("YouTube")));
+                .sig("void", "int", "boolean", "boolean", "boolean").anyOrder().where(string("YouTube")));
         s.add(method("PhotoViewer", "setParentActivityA").named("setParentActivity").sig("void", "android.app.Activity"));
         s.add(method("PhotoViewer", "setParentActivityAO").named("setParentActivity").sig("void", "android.app.Activity", rp));
         s.add(method("PhotoViewer", "setParentActivityAOO").named("setParentActivity")

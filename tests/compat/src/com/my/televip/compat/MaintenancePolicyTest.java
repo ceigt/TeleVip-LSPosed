@@ -3,6 +3,9 @@ package com.my.televip.compat;
 import com.my.televip.features.connections.DownloadPremiumScope;
 import com.my.televip.features.connections.DownloadTuning;
 import com.my.televip.features.otherFeatures.ProfileStatusLine;
+import com.my.televip.features.telegram.ApiIdentity;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MaintenancePolicyTest {
@@ -24,6 +27,7 @@ public final class MaintenancePolicyTest {
         public static int staticId = 4;
         public static String staticHash = "original";
         public int requestId = 4;
+        public byte slots = 2;
         public String requestHash = "original";
         public static final String readOnlyHash = "original";
     }
@@ -71,23 +75,38 @@ public final class MaintenancePolicyTest {
         check(!com.my.televip.features.telegram.ApiIdentity.valid("123", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
         check(!com.my.televip.features.telegram.ApiIdentity.valid(null, null));
         Class<IdentityFields> identityType = IdentityFields.class;
-        java.lang.reflect.Field staticId = identityType.getField("staticId");
-        java.lang.reflect.Field staticHash = identityType.getField("staticHash");
+        java.lang.reflect.Field requestId = identityType.getField("requestId");
+        java.lang.reflect.Field requestHash = identityType.getField("requestHash");
         String testHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        check(com.my.televip.features.telegram.ApiIdentity.apply(null, staticId, staticHash, "123", testHash));
-        check(IdentityFields.staticId == 123 && IdentityFields.staticHash.equals(testHash));
-        check(!com.my.televip.features.telegram.ApiIdentity.apply(null, staticId, staticHash, "0", testHash));
-        check(IdentityFields.staticId == 123 && IdentityFields.staticHash.equals(testHash));
+        Map<String, Object> prefs = new HashMap<>();
+        prefs.put(ApiIdentity.ID, "123");
+        prefs.put(ApiIdentity.HASH, testHash);
+        check(ApiIdentity.configured(prefs) == null);
+        prefs.put(ApiIdentity.ENABLED, true);
+        ApiIdentity identity = ApiIdentity.configured(prefs);
+        check(identity != null && identity.id == 123);
+        prefs.put(ApiIdentity.ID, 456);
+        check(ApiIdentity.configured(prefs) == null);
         IdentityFields request = new IdentityFields();
-        check(com.my.televip.features.telegram.ApiIdentity.apply(request, identityType.getField("requestId"),
-                identityType.getField("requestHash"), "123", testHash));
-        check(request.requestId == IdentityFields.staticId && request.requestHash.equals(IdentityFields.staticHash));
+        identity.apply(request, requestId, requestHash);
+        check(request.requestId == identity.id && request.requestHash.equals(testHash));
+        IdentityFields secondRequest = new IdentityFields();
+        identity.apply(secondRequest, requestId, requestHash);
+        check(secondRequest.requestId == identity.id && secondRequest.requestHash.equals(testHash));
         boolean rejectedIdentity = false;
         try {
-            com.my.televip.features.telegram.ApiIdentity.apply(null, staticId,
-                    identityType.getField("readOnlyHash"), "456", testHash);
+            identity.apply(request, requestId, identityType.getField("readOnlyHash"));
         } catch (IllegalArgumentException expected) { rejectedIdentity = true; }
-        check(rejectedIdentity && IdentityFields.staticId == 123);
+        check(rejectedIdentity && request.requestId == identity.id);
+        java.lang.reflect.Field slots = identityType.getField("slots");
+        DownloadTuning.writeCounter(slots, request, 4);
+        check(slots.getInt(request) == 4);
+        DownloadTuning.writeCounter(slots, request, 2);
+        check(slots.getInt(request) == 2);
+        try {
+            DownloadTuning.writeCounter(slots, request, 128);
+            throw new AssertionError("Download slot overflow accepted");
+        } catch (IllegalArgumentException expected) { check(slots.getInt(request) == 2); }
         check(ProfileStatusLine.hasId("online\nID: 42, DC: 5", "42"));
         check(!ProfileStatusLine.hasId("ID: 420, DC: 5", "42"));
         check(ProfileStatusLine.withoutId("online\nID: 42, DC: 5").toString().equals("online"));

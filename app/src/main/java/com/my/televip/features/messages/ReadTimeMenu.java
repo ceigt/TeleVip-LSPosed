@@ -56,7 +56,14 @@ public final class ReadTimeMenu {
         if(user==null||Boolean.TRUE.equals(field(user,"TLRPC$User","bot")))return null;
         Object full=MessagesController.getInstance(slot).getUserFull(dialog);if(full!=null&&Boolean.TRUE.equals(field(full,"TLRPC$UserFull","read_dates_private")))return null;
         int sent=((Number)field(raw,"TLRPC$Message","date")).intValue();
-        int period=((Number)field(controller,"MessagesController","pmReadDateExpirePeriod")).intValue();
+        int period;
+        if (RuntimeMappings.active().resolveField("AppGlobalConfig", "pmReadDateExpirePeriod") != null) {
+            Object config = XposedHelpers.callMethod(controller, Obfuscate.getMethodName("BaseController", "getAppGlobalConfig"));
+            Object value = field(config, "AppGlobalConfig", "pmReadDateExpirePeriod");
+            period = ((Number) XposedHelpers.callMethod(value, Obfuscate.getMethodName("ConfigIntValue", "get"))).intValue();
+        } else {
+            period = ((Number) field(controller, "MessagesController", "pmReadDateExpirePeriod")).intValue();
+        }
         long age=(long)ConnectionsManager.getInstance(slot).getCurrentTime()-sent;
         return sent>0&&period>0&&age>=0&&age<period?selected:null;
     }

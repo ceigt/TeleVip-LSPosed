@@ -1,6 +1,7 @@
 package com.my.televip.virtuals.messenger;
 
-import com.my.televip.obfuscate.ArgsResolver;
+import com.my.televip.compat.ReflectionLookup;
+import com.my.televip.features.connections.DownloadTuning;
 import com.my.televip.obfuscate.Obfuscate;
 
 import com.my.televip.compat.XposedHelpers;
@@ -20,12 +21,14 @@ public class FileLoadOperation {
         XposedHelpers.setIntField(fileOperation, Obfuscate.getFieldName("FileLoadOperation", "downloadChunkSizeBig"), v);
     }
 
-    public void setMaxDownloadRequests(int v){
-        XposedHelpers.setIntField(fileOperation, Obfuscate.getFieldName("FileLoadOperation", "maxDownloadRequests"), v);
+    public void setMaxDownloadRequests(int v) throws IllegalAccessException {
+        DownloadTuning.writeCounter(ReflectionLookup.field(fileOperation.getClass(),
+                Obfuscate.getFieldName("FileLoadOperation", "maxDownloadRequests")), fileOperation, v);
     }
 
-    public void setMaxDownloadRequestsBig(int v){
-        XposedHelpers.setIntField(fileOperation, Obfuscate.getFieldName("FileLoadOperation", "maxDownloadRequestsBig"), v);
+    public void setMaxDownloadRequestsBig(int v) throws IllegalAccessException {
+        DownloadTuning.writeCounter(ReflectionLookup.field(fileOperation.getClass(),
+                Obfuscate.getFieldName("FileLoadOperation", "maxDownloadRequestsBig")), fileOperation, v);
     }
 
     public void setMaxCdnParts(int v){

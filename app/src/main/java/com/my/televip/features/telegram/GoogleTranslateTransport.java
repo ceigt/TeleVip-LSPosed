@@ -7,20 +7,32 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 
 /** Bounded HTTPS transport; callers decide explicitly which text can leave the device. */
 final class GoogleTranslateTransport {
-    interface Connection { void opened(HttpURLConnection connection); }
+    private static final Pattern LANGUAGE = Pattern.compile("[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,8})?");
     private GoogleTranslateTransport() {}
-    static String translate(String text, String language, Connection observer) throws Exception {
-        if (text == null || text.length() > 5000 || language == null
-                || !language.matches("[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,8})?")) {
+    static boolean accepts(String text, String language) {
+        return text != null && text.length() <= 5000 && language != null
+                && LANGUAGE.matcher(language).matches();
+    }
+
+    private static void checkActive(BooleanSupplier active) throws java.io.InterruptedIOException {
+        if (Thread.currentThread().isInterrupted() || !active.getAsBoolean()) {
+            throw new java.io.InterruptedIOException("Translation cancelled");
+        }
+    }
+
+    static String translate(String text, String language, BooleanSupplier active) throws Exception {
+        if (!accepts(text, language)) {
             throw new IllegalArgumentException("Invalid translation input");
         }
+        checkActive(active);
         if (text.trim().isEmpty()) return text;
         HttpURLConnection connection = (HttpURLConnection) new URL(
                 "https://translate.googleapis.com/translate_a/single").openConnection();
-        observer.opened(connection);
         try {
             connection.setConnectTimeout(10000);
             connection.setReadTimeout(15000);
@@ -31,15 +43,20 @@ final class GoogleTranslateTransport {
             byte[] body = ("client=gtx&sl=auto&tl=" + URLEncoder.encode(language, "UTF-8")
                     + "&dt=t&q=" + URLEncoder.encode(text, "UTF-8")).getBytes(StandardCharsets.UTF_8);
             connection.setFixedLengthStreamingMode(body.length);
-            try (java.io.OutputStream out = connection.getOutputStream()) { out.write(body); }
+            checkActive(active);
+            try (java.io.OutputStream out = connection.getOutputStream()) {
+                checkActive(active);
+                out.write(body);
+            }
             if (connection.getResponseCode() != 200) throw new java.io.IOException("Translation unavailable");
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (InputStream in = connection.getInputStream()) {
                 byte[] buffer = new byte[4096];
                 int count;
                 while ((count = in.read(buffer)) >= 0) {
-                    if (Thread.currentThread().isInterrupted() || bytes.size() + count > 1024 * 1024) {
-                        throw new java.io.IOException("Translation response exceeded limits or was cancelled");
+                    checkActive(active);
+                    if (bytes.size() + count > 1024 * 1024) {
+                        throw new java.io.IOException("Translation response exceeded limits");
                     }
                     bytes.write(buffer, 0, count);
                 }

@@ -19,7 +19,8 @@ public final class ProfileIdentity {
         if (id <= 0) return 0;
         Object controller = XposedHelpers.callMethod(fragment,
                 Obfuscate.getMethodName("BaseFragment", "getMessagesController"));
-        Object user = Host.method("MessagesController", "getUser", 1).invoke(controller, Long.valueOf(id));
+        Object user = XposedHelpers.callMethod(controller,
+                Obfuscate.getMethodName("MessagesController", "getUser"), Long.valueOf(id));
         if (user == null) return 0;
         Object photo = Host.field("TLRPC$User", "photo").get(user);
         if (photo != null) {
@@ -29,7 +30,8 @@ public final class ProfileIdentity {
         if (id != profile.getBaseFragment().getUserConfig().getClientUserId()) return 0;
         Object manager = XposedHelpers.callMethod(fragment,
                 Obfuscate.getMethodName("BaseFragment", "getConnectionsManager"));
-        return (int) Host.method("ConnectionsManager", "getCurrentDatacenterId", 0).invoke(manager);
+        return (int) XposedHelpers.callMethod(manager,
+                Obfuscate.getMethodName("ConnectionsManager", "getCurrentDatacenterId"));
     }
     public static boolean enabled() { return Host.enabled(ConfigManager.profileDc); }
     public static void copyMenu(Activity activity, String id, int dc) {

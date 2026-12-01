@@ -2,6 +2,7 @@ package com.my.televip.features.telegram;
 
 import com.my.televip.Class.ClassLoad;
 import com.my.televip.Configs.ConfigItem;
+import com.my.televip.compat.ReflectionLookup;
 import com.my.televip.obfuscate.RuntimeMappings;
 import com.my.televip.obfuscate.resolve.TelegramFingerprints;
 import java.lang.reflect.Field;
@@ -18,15 +19,7 @@ final class Host {
     static Field field(String owner, String key) throws ReflectiveOperationException {
         String name = RuntimeMappings.active().resolveField(owner, key);
         if (name == null) throw new NoSuchFieldException(owner + "." + key);
-        Class<?> type = type(owner);
-        while (type != null) {
-            try {
-                Field field = type.getDeclaredField(name);
-                field.setAccessible(true);
-                return field;
-            } catch (NoSuchFieldException missing) { type = type.getSuperclass(); }
-        }
-        throw new NoSuchFieldException(owner + "." + key);
+        return ReflectionLookup.field(type(owner), name);
     }
     static Method method(String owner, String key, int count) throws ReflectiveOperationException {
         String name = RuntimeMappings.active().resolveMethod(owner, key);

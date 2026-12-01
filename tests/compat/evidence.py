@@ -9,6 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 RECORD = ROOT / 'tests/compat/verified-play.json'
+PLAY_CERTIFICATE = '49c1522548ebacd46ce322b6fd47f6092bb745d0f88082145caf35e14dcc38e1'
 
 def inputs_digest():
     names = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'app/src/main', 'app/build.gradle', 'settingsadapter', 'tests/compat', 'tests/regression', 'tests/release', '.github/scripts', '.github/workflows', 'gradle', 'build.gradle', 'settings.gradle', 'gradle.properties', 'gradlew', 'gradlew.bat'], cwd=ROOT).decode('utf-8').split('\0')
@@ -25,7 +26,10 @@ def authenticated(apk, sdk, expected=None, allow_update=False):
     tools = Path(sdk) / 'build-tools/36.0.0'
     suffix = '.bat' if sys.platform == 'win32' else ''
     signed = subprocess.run([str(tools / ('apksigner' + suffix)), 'verify', '--verbose', '--print-certs', str(apk)], check=True, capture_output=True, text=True).stdout
-    cert = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]+)', signed).group(1)
+    signers = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})\s*$', signed, re.M)
+    if signers != [PLAY_CERTIFICATE]:
+        raise ValueError('APK signer is not the authenticated Telegram Play certificate')
+    cert = signers[0]
     badging = subprocess.run([str(tools / ('aapt2.exe' if sys.platform == 'win32' else 'aapt2')), 'dump', 'badging', str(apk)], check=True, capture_output=True, text=True).stdout
     package, code, version = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging).groups()
     if package != 'org.telegram.messenger':
@@ -46,7 +50,8 @@ def main():
     args = parser.parse_args()
     if args.verify:
         proof = json.loads(RECORD.read_text(encoding='utf-8'))
-        if proof['input_digest'] != inputs_digest() or proof['package'] != 'org.telegram.messenger' or proof['active_failures'] != 0:
+        if (proof['input_digest'] != inputs_digest() or proof['package'] != 'org.telegram.messenger'
+                or proof['certificate_sha256'] != PLAY_CERTIFICATE or proof['active_failures'] != 0):
             raise ValueError('Play evidence is missing or stale: rerun with the authenticated APK')
         print(f"PLAY_EVIDENCE_PASS: {proof['version_name']} ({proof['version_code']}); exact source inputs match the recorded real-APK audit")
         return

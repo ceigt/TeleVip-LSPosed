@@ -188,5 +188,5 @@
   "InvalidApiIdentity": "请输入正整数 API ID 和 32 位十六进制 Hash。",
   "RestartForIdentity": "已保存，完整重启 Telegram 后生效。",
   "SmsLoginCompatibility": "短信登录兼容",
-  "Desc_SmsLoginCompatibility": "默认关闭。改用非 Firebase 短信路径，关闭 Passkey 登录，并在短信付款页使用官方账单流程。修改后重启；仍需服务器验证和付款确认。"
+  "Desc_SmsLoginCompatibility": "默认关闭。向 Telegram 请求非 Firebase 短信方式，并在短信付款页使用官方账单流程。验证方式由 Telegram 决定，修改后重启。"
 }

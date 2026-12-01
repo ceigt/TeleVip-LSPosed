@@ -45,6 +45,17 @@ public final class CompatAudit {
         errors.addAll(SettingsRouteAudit.check(index,mapping));
         errors.addAll(FeatureShapeAudit.check(index,mapping,pkg));
         if("org.telegram.messenger".equals(pkg)){
+            Mapping brokenStorage = Mapping.deserialize(mapping.serialize());
+            brokenStorage.methods.remove("MessagesStorage#getDatabase");
+            brokenStorage.fields.remove("MessagesStorage#database");
+            if (FeatureShapeAudit.storageAccess(index, brokenStorage).isEmpty())
+                errors.add("Missing database accessor and storage field passed audit");
+            if (mapping.resolveField("AppGlobalConfig", "pmReadDateExpirePeriod") != null) {
+                Mapping brokenExpiry = Mapping.deserialize(mapping.serialize());
+                brokenExpiry.methods.put("ConfigIntValue#get", "__missing__");
+                if (FeatureShapeAudit.independent(index, brokenExpiry).isEmpty())
+                    errors.add("Missing native expiry getter passed audit");
+            }
             if (mapping.resolveMethod("FileLoadOperation", "updateDownloadByteBudget") != null) {
                 Mapping brokenRotation = Mapping.deserialize(mapping.serialize());
                 brokenRotation.fields.put("FileLoadOperation#downloadConnectionsCount",

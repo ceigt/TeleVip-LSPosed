@@ -203,8 +203,8 @@ public class ConfigManager {
         items.add(downloadSpeed);
 
         if ("org.telegram.messenger".equals(com.my.televip.utils.Utils.pkgName)) {
-            customApiIdentity = new ConfigItem(ConfigItem.SWITCH, "CustomApiIdentity", true,
-                    ConfigPreferences.getBoolean("CustomApiIdentity"), com.my.televip.features.telegram.TelegramIdentity::init);
+            customApiIdentity = new ConfigItem(ConfigItem.SWITCH, com.my.televip.features.telegram.ApiIdentity.ENABLED, true,
+                    ConfigPreferences.getBoolean(com.my.televip.features.telegram.ApiIdentity.ENABLED), null);
             items.add(customApiIdentity);
             items.add(new ConfigItem(ConfigItem.TEXT, "ConfigureApiIdentity"));
             smsLoginCompatibility = new ConfigItem(ConfigItem.SWITCH, "SmsLoginCompatibility", true,

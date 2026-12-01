@@ -66,6 +66,12 @@ def classify(row, package):
         return 'ROUTE', 'optional inlined convenience predicate; required preview and canonical media path remain enforced'
     if source == 'virtuals/messenger/MessagesController.java' and owner == 'MessagesController' and member == 'processNewDifferenceParams':
         return 'ROUTE', 'three/four integer difference update alternatives enforced by FeatureShapeAudit'
+    if source == 'virtuals/messenger/MessagesStorage.java' and owner == 'MessagesStorage' and member in {'getDatabase', 'database', 'getStorageQueue', 'storageQueue'}:
+        return 'ROUTE', 'getter or typed inlined storage field selected by runtime mapping and required by FeatureShapeAudit'
+    if package == PLAY and source == 'features/messages/ReadTimeMenu.java' and (owner, member) in {
+        ('BaseController', 'getAppGlobalConfig'), ('ConfigIntValue', 'get'),
+    }:
+        return 'ROUTE', 'direct expiry field or account configuration with an integer getter required by FeatureShapeAudit'
     if source == 'features/other/HideUpdateApp.java' and owner == 'SharedConfig' and member in {'isAppUpdateAvailable', 'setNewAppVersionAvailable'}:
         return 'ROUTE', 'legacy update methods or pending-update field/load scope enforced by FeatureShapeAudit'
     if (owner, member) in PLATFORM and source == 'MainHook.java': return 'PLATFORM', 'Android framework member, outside the client APK; startup checked on device'

@@ -1,6 +1,7 @@
 package com.my.televip.Configs;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.my.televip.application.ApplicationLoaderHook;
@@ -12,7 +13,11 @@ public class ConfigPreferences {
 
 
     public static void init(){
-        sharedPreferences = ApplicationLoaderHook.getApplicationContext().getSharedPreferences("TeleVip", Activity.MODE_PRIVATE);
+        sharedPreferences = forContext(ApplicationLoaderHook.getApplicationContext());
+    }
+
+    public static SharedPreferences forContext(Context context) {
+        return context.getSharedPreferences("TeleVip", Activity.MODE_PRIVATE);
     }
 
     public static boolean contains(String key) { return sharedPreferences.contains(key); }

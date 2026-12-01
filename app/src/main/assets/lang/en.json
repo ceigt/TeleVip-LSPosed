@@ -189,5 +189,5 @@
   "InvalidApiIdentity": "Enter a positive API ID and a 32-digit hexadecimal Hash.",
   "RestartForIdentity": "Saved. Restart Telegram to apply.",
   "SmsLoginCompatibility": "SMS login compatibility",
-  "Desc_SmsLoginCompatibility": "Off by default. Use the non-Firebase SMS path, disable Passkey login, and use the official invoice flow on the SMS fee page. Restart after changing. Server verification and payment confirmation still apply."
+  "Desc_SmsLoginCompatibility": "Off by default. Ask Telegram for a non-Firebase SMS route and use the official invoice flow on the SMS fee page. Telegram chooses the verification method. Restart after changing."
 }

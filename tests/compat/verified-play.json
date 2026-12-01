@@ -1,9 +1,9 @@
 {
   "package": "org.telegram.messenger",
-  "version_name": "13.3.1",
-  "version_code": 73461,
+  "version_name": "13.4.0",
+  "version_code": 73711,
   "certificate_sha256": "49c1522548ebacd46ce322b6fd47f6092bb745d0f88082145caf35e14dcc38e1",
-  "apk_sha256": "d8e1bcbb8899c80a6308d9dbb449cecccae26076a40b357902054fc605ed11ea",
-  "input_digest": "757f43d7b4f911ed32bd7c7caead2afa3f45796c98934df910c8cb1481c3819c",
+  "apk_sha256": "e1509a8b720b81493ea0325a8dcd9cbb6d2877652606770d0505d42967f56ce5",
+  "input_digest": "1dfba692a1c451c9ccc3aeb6da234a3df241f23dfafb58ebeddda6b67e78a97a",
   "active_failures": 0
 }

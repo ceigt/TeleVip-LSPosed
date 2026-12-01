@@ -46,8 +46,8 @@ public class DownloadSpeed {
     private static void installPremiumSettings() {
         HMethod.hookMethod(ClassLoad.getClass(ClassNames.FILE_LOAD_OPERATION), Obfuscate.getMethodName("FileLoadOperation", "updateParams"), new BaseMethodHook() {
             @Override
-            protected void afterMethod(MethodHookParam param) {
-                if (enabled()) {
+            protected void afterMethod(MethodHookParam param) throws IllegalAccessException {
+                if (enabled() && !param.hasThrowable()) {
                     FileLoadOperation fileLoadOperation = new FileLoadOperation(param.thisObject);
                     // Extra connections can cause server waits for non-Premium accounts.
                     if (!fileLoadOperation.hasRealPremium()) return;
@@ -63,7 +63,6 @@ public class DownloadSpeed {
                     fileLoadOperation.setMaxDownloadRequests(maxDownloadRequests);
                     fileLoadOperation.setMaxDownloadRequestsBig(maxDownloadRequests);
                     fileLoadOperation.setMaxCdnParts(maxCdnParts);
-                    param.setResult(null);
                 }
             }
         });
@@ -74,7 +73,7 @@ public class DownloadSpeed {
         Field chunk = nativeField(owner, "activeDownloadChunk", int.class);
         Field requests = nativeField(owner, "activeDownloadRequests", int.class);
         Field budget = nativeField(owner, "nativeDownloadBudget", boolean.class);
-        Field connections = nativeField(owner, "downloadConnectionsCount", int.class);
+        Field connections = nativeField(owner, "downloadConnectionsCount", int.class, byte.class);
         Field total = nativeField(owner, "totalDownloadBytes", long.class);
         Field forceSmall = nativeField(owner, "forceSmallChunk", boolean.class);
         Field story = nativeField(owner, "downloadStory", boolean.class);
@@ -98,7 +97,7 @@ public class DownloadSpeed {
                 }
                 calls.add(call);
                 // Let Telegram select and track the actual slot for sending, cancellation and retries.
-                connections.setInt(operation, DownloadTuning.ROTATION_SLOTS);
+                DownloadTuning.writeCounter(connections, operation, DownloadTuning.ROTATION_SLOTS);
                 if (logged.compareAndSet(false, true)) {
                     Logger.l("Download tuning: ordinary slots=4 requests=" + requests.getInt(operation)
                             + " chunk=" + chunk.getInt(operation) + " native budget kept");
@@ -109,7 +108,9 @@ public class DownloadSpeed {
                 Set<MethodHookParam> calls = widened.get();
                 if (calls == null) return;
                 try {
-                    if (calls.remove(call)) connections.setInt(call.thisObject, DownloadTuning.NATIVE_SLOTS);
+                    if (calls.remove(call)) {
+                        DownloadTuning.writeCounter(connections, call.thisObject, DownloadTuning.NATIVE_SLOTS);
+                    }
                 } finally {
                     if (calls.isEmpty()) widened.remove();
                 }
@@ -132,11 +133,11 @@ public class DownloadSpeed {
         return method;
     }
 
-    private static Field nativeField(Class<?> owner, String key, Class<?> type) throws NoSuchFieldException {
+    private static Field nativeField(Class<?> owner, String key, Class<?>... types) throws NoSuchFieldException {
         String name = RuntimeMappings.active().resolveField("FileLoadOperation", key);
         if (name == null) throw new NoSuchFieldException(key);
         Field field = owner.getDeclaredField(name);
-        if (field.getType() != type || Modifier.isStatic(field.getModifiers())) {
+        if (!Arrays.asList(types).contains(field.getType()) || Modifier.isStatic(field.getModifiers())) {
             throw new NoSuchFieldException(key + " has unexpected type");
         }
         field.setAccessible(true);

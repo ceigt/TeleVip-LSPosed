@@ -52,21 +52,21 @@
 
 ## 兼容情况
 
-当前发行的核验目标：
+当前源码的核验目标：
 
 | 项目 | 已验证范围 |
 | --- | --- |
 | Telegram 来源 | Google Play 官方版 |
 | Telegram 包名 | `org.telegram.messenger` |
-| Telegram 版本 | **13.3.1（73461）** |
+| Telegram 版本 | **13.4.0（73711）**，并复查 13.3.1（73461） |
 | 模块接口 | **libxposed API 102** |
 | 实机系统 | Android 16 |
 
 历史客户端适配代码仍保留。网站版 `org.telegram.messenger.web`、Beta 及其他第三方客户端未在本版完成认证；上游的支持列表不代表本分支的验证结果。Telegram 升级后，也需要重新核对对应版本。
 
-本次兼容审查覆盖 **543 个必需调用点**；Android 隔离回归通过 **23 组／3145 项断言**。本版实机检查覆盖设置入口、双向联系人标记、资料页 ID／DC、公开文章翻译，以及向自身 Saved Messages 的无来源转发。归档搜索、进程重建后的导入与加密暂存等历史实测范围见相应版本记录。登录、短信付款与自定义 API identity 的真实认证流程仍需单独验证。
+两个 Play APK 各通过 **543 个必需调用点**检查。13.4.0 修复覆盖消息控制器、存储、图片菜单、故事、已读时间和下载。短信登录兼容向 Telegram 请求非 Firebase 方式，使用 Telegram 的验证结果。实机证据及登录、短信付款与自定义 API 认证的验证范围见版本记录。
 
-[详细验证记录](docs/releases/26.11.24.md) · [历史适配记录](docs/releases) · [兼容检查说明](tests/compat/README.md)
+[审查和详细验证记录](docs/releases/26.12.01.md) · [历史适配记录](docs/releases) · [兼容检查说明](tests/compat/README.md)
 
 ## 数据与备份
 
