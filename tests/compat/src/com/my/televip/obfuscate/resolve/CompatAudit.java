@@ -50,6 +50,18 @@ public final class CompatAudit {
             brokenStorage.fields.remove("MessagesStorage#database");
             if (FeatureShapeAudit.storageAccess(index, brokenStorage).isEmpty())
                 errors.add("Missing database accessor and storage field passed audit");
+            String storageOwner = "org.telegram.messenger.MessagesStorage";
+            DexClass storage = index.findClass(mapping.classes().getOrDefault(storageOwner, storageOwner));
+            if (storage != null && mapping.resolveMethod("MessagesStorage", "getDatabase") == null) {
+                DexClass.Field primary = storage.fieldNamed(mapping.resolveField("MessagesStorage", "database"));
+                if (primary != null) for (DexClass.Field other : storage.fields) {
+                    if (other == primary || other.isStatic() || !other.type().equals(primary.type())) continue;
+                    Mapping wrongDatabase = Mapping.deserialize(mapping.serialize());
+                    wrongDatabase.fields.put("MessagesStorage#database", other.name());
+                    if (FeatureShapeAudit.storageAccess(index, wrongDatabase).isEmpty())
+                        errors.add("Wrong same-type storage database passed audit: " + other.name());
+                }
+            }
             if (mapping.resolveField("AppGlobalConfig", "pmReadDateExpirePeriod") != null) {
                 Mapping brokenExpiry = Mapping.deserialize(mapping.serialize());
                 brokenExpiry.methods.put("ConfigIntValue#get", "__missing__");

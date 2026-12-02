@@ -418,6 +418,7 @@ public abstract class Symbol {
         String type;
         Boolean isStatic;
         boolean uniqueOfType;
+        String disambiguatingReader;
         String writtenBy;
         int writeOrdinal;
         boolean ordinalOfReads;
@@ -503,6 +504,12 @@ public abstract class Symbol {
         public FieldSymbol onlyOneOfType() {
             this.uniqueOfType = true;
             return this;
+        }
+
+        /** When several fields match the type, require exactly one read by this method. */
+        public FieldSymbol disambiguateByRead(String methodSymbolId) {
+            this.disambiguatingReader = methodSymbolId;
+            return onlyOneOfType();
         }
 
         /**
@@ -691,6 +698,14 @@ public abstract class Symbol {
                 List<DexClass.Field> ofType = new ArrayList<>();
                 for (DexClass.Field f : cls.fields) {
                     if (typeDesc.equals(f.type()) && (isStatic == null || isStatic == f.isStatic())) ofType.add(f);
+                }
+                if (ofType.size() > 1 && disambiguatingReader != null) {
+                    DexClass.Method reader = r.methods.get(disambiguatingReader);
+                    if (reader == null) return r.isResolvedOrPending(disambiguatingReader)
+                            ? Resolver.Attempt.waiting() : Resolver.Attempt.notFound();
+                    List<Body.Refs.FieldRef> reads = Body.Refs.of(r, reader).fields;
+                    ofType.removeIf(f -> reads.stream().noneMatch(ref -> !ref.write
+                            && ref.owner.equals(cls.descriptor) && ref.name.equals(f.name())));
                 }
                 return Resolver.Attempt.single(ofType);
             }

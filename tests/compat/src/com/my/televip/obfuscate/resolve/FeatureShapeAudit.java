@@ -384,11 +384,36 @@ final class FeatureShapeAudit {
             String name = mapping.resolveField("MessagesStorage", spec[1]);
             if (mapping.resolveMethod("MessagesStorage", spec[0]) == null && name != null) {
                 downloadField(owner, name, type, errors);
+                if (owner != null && spec[1].equals("database")
+                        && !readsPrimaryDatabase(owner, mapping, type, name)) {
+                    errors.add("Mapped database is not the unique database read by the message writer");
+                }
             } else if (!exact(index, mapping, "MessagesStorage", spec[0], type)) {
                 errors.add("Missing exact storage accessor: " + spec[0]);
             }
         }
         return errors;
+    }
+
+    private static boolean readsPrimaryDatabase(DexClass owner, Mapping mapping, String type, String mapped) {
+        Set<String> candidates = new HashSet<>();
+        for (DexClass.Field field : owner.fields) {
+            if (!field.isStatic() && field.type().equals(type)) candidates.add(field.name());
+        }
+        if (candidates.size() <= 1) return true;
+        Set<String> reads = new HashSet<>();
+        for (DexClass.Method writer : owner.methodsNamed(mapping.resolveMethod("MessagesStorage", "putMessagesStored"))) {
+            if (writer.isStatic()) continue;
+            writer.scan(new CodeScanner.Visitor() {
+                @Override public void field(int opcode, int target, boolean write) {
+                    if (!write && owner.descriptor.equals(owner.dex.fieldClass(target))
+                            && candidates.contains(owner.dex.fieldName(target))) {
+                        reads.add(owner.dex.fieldName(target));
+                    }
+                }
+            });
+        }
+        return reads.equals(Collections.singleton(mapped));
     }
     private static void scheduler(DexIndex index,DexClass owner,String name,boolean staticized,String[] parameters,List<String> errors) {
         int count=0;

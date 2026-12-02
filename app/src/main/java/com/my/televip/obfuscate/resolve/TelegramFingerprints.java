@@ -27,7 +27,7 @@ import java.util.Map;
  */
 public final class TelegramFingerprints {
 
-    public static final int VERSION = 37;
+    public static final int VERSION = 38;
 
     private TelegramFingerprints() {
     }
@@ -760,7 +760,8 @@ public final class TelegramFingerprints {
                 .where(string("premium"), touchesField("org.telegram.tgnet.TLRPC$User", "premium")));
         s.add(method("MessagesStorage", "getDatabase").sig("org.telegram.SQLite.SQLiteDatabase"));
         // Where R8 inlines the two getters (Nekogram 12.10.5+), the fields they return.
-        s.add(field("MessagesStorage", "database").type("org.telegram.SQLite.SQLiteDatabase").onlyOneOfType());
+        s.add(field("MessagesStorage", "database").type("org.telegram.SQLite.SQLiteDatabase").isStatic(false)
+                .disambiguateByRead("MessagesStorage#putMessagesStored"));
         s.add(field("MessagesStorage", "storageQueue").type("org.telegram.messenger.DispatchQueue").onlyOneOfType());
         // The statement handle: what finalizeQuery hands to the native finalize.
         s.add(field("SQLitePreparedStatement", "sqliteStatementHandle").type("long")

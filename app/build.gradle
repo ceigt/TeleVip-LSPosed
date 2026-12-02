@@ -9,8 +9,8 @@ android {
         applicationId "org.televip"
         minSdk 27
         targetSdk 36
-        versionCode 371
-        versionName "26.12.01"
+        versionCode 372
+        versionName "26.12.02"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
