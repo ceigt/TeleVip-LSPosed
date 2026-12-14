@@ -56,13 +56,18 @@ public final class ReadTimeMenu {
         if(user==null||Boolean.TRUE.equals(field(user,"TLRPC$User","bot")))return null;
         Object full=MessagesController.getInstance(slot).getUserFull(dialog);if(full!=null&&Boolean.TRUE.equals(field(full,"TLRPC$UserFull","read_dates_private")))return null;
         int sent=((Number)field(raw,"TLRPC$Message","date")).intValue();
-        int period;
+        int period = 0;
         if (RuntimeMappings.active().resolveField("AppGlobalConfig", "pmReadDateExpirePeriod") != null) {
             Object config = XposedHelpers.callMethod(controller, Obfuscate.getMethodName("BaseController", "getAppGlobalConfig"));
-            Object value = field(config, "AppGlobalConfig", "pmReadDateExpirePeriod");
-            period = ((Number) XposedHelpers.callMethod(value, Obfuscate.getMethodName("ConfigIntValue", "get"))).intValue();
+            if (config != null) {
+                Object value = field(config, "AppGlobalConfig", "pmReadDateExpirePeriod");
+                if (value != null) {
+                    period = ((Number) XposedHelpers.callMethod(value, Obfuscate.getMethodName("ConfigIntValue", "get"))).intValue();
+                }
+            }
         } else {
-            period = ((Number) field(controller, "MessagesController", "pmReadDateExpirePeriod")).intValue();
+            Object periodObj = field(controller, "MessagesController", "pmReadDateExpirePeriod");
+            if (periodObj instanceof Number) period = ((Number) periodObj).intValue();
         }
         long age=(long)ConnectionsManager.getInstance(slot).getCurrentTime()-sent;
         return sent>0&&period>0&&age>=0&&age<period?selected:null;
@@ -102,7 +107,8 @@ public final class ReadTimeMenu {
         label.setText(Translator.get("ReadTimeLoading"));
         WeakReference<AlertDialog> window=new WeakReference<>(box);WeakReference<TextView> output=new WeakReference<>(label);WeakReference<Object> owner=new WeakReference<>(fragment);
         ConnectionsManager connection=ConnectionsManager.getInstance(slot);AtomicInteger requestId=new AtomicInteger();
-        Runnable cancel=()->{cache.cancel(token);int rid=requestId.getAndSet(0);if(rid!=0)try{connection.cancelRequest(rid);}catch(Throwable error){Logger.e(error);}};
+        final Runnable[] timeout=new Runnable[1];
+        Runnable cancel=()->{if(timeout[0]!=null)AndroidUtilities.applicationHandler.removeCallbacks(timeout[0]);cache.cancel(token);int rid=requestId.getAndSet(0);if(rid!=0)try{connection.cancelRequest(rid);}catch(Throwable error){Logger.e(error);}};
         ArchiveUi.showBound(box,activity,account,cancel);
         if(!box.isShowing()){cancel.run();return;}
         try{
@@ -122,19 +128,22 @@ public final class ReadTimeMenu {
                 } catch(Throwable error){Logger.e(error);}
                 int answer=date;
                 AndroidUtilities.runOnUIThread(()->{
-                    if(UserConfig.getInstance(slot).getClientUserId()!=account){cache.cancel(token);return;}
+                    if(UserConfig.getInstance(slot).getClientUserId()!=account){cancel.run();return;}
                     if(!cache.finish(token,answer,SystemClock.elapsedRealtime()))return;
+                    if(timeout[0]!=null)AndroidUtilities.applicationHandler.removeCallbacks(timeout[0]);
                     requestId.set(0);
                     if(visible(window,owner,slot,account)&&output.get()!=null)output.get().setText(result(answer));
                 });return null;
             });
             requestId.set(connection.sendRequestTracked(request,callback));
-            AndroidUtilities.applicationHandler.postDelayed(()->{
+            timeout[0]=()->{
                 if(cache.cancel(token)){
-                    if(visible(window,owner,slot,account)&&output.get()!=null)output.get().setText(result(0));cancel.run();
-                }else cancel.run();
-            },30000);
-        }catch(Throwable error){cache.cancel(token);label.setText(result(0));Logger.e(error);}
+                    if(visible(window,owner,slot,account)&&output.get()!=null)output.get().setText(result(0));
+                }
+                cancel.run();
+            };
+            AndroidUtilities.applicationHandler.postDelayed(timeout[0],30000);
+        }catch(Throwable error){cancel.run();label.setText(result(0));Logger.e(error);}
     }
     private static boolean visible(WeakReference<AlertDialog> box,WeakReference<Object> fragment,int slot,long account){
         AlertDialog view=box.get();Object owner=fragment.get();

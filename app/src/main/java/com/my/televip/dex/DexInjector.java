@@ -14,7 +14,7 @@ public class DexInjector {
     public static void injectDex(ClassLoader classLoader) {
         if (ClientManager.is(ClientManager.Client.Nekogram) || ClientManager.is(ClientManager.Client.Cherrygram)) return;
         try {
-            byte[] dexBytes = DexHolder.DEX_BYTES;
+            byte[] dexBytes = DexHolder.decode();
 
             ByteBuffer buffer = ByteBuffer.wrap(dexBytes);
 

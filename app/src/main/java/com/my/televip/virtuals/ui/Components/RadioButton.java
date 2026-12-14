@@ -11,9 +11,6 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 
-import androidx.annotation.Keep;
-import androidx.core.graphics.ColorUtils;
-
 import com.my.televip.application.AndroidUtilities;
 
 
@@ -52,7 +49,6 @@ public class RadioButton extends View {
 //        }
     }
 
-    @Keep
     public void setProgress(float value) {
         if (progress == value) {
             return;
@@ -61,7 +57,6 @@ public class RadioButton extends View {
         invalidate();
     }
 
-    @Keep
     public float getProgress() {
         return progress;
     }
@@ -163,7 +158,7 @@ public class RadioButton extends View {
             paint.setColor(c);
             checkedPaint.setColor(c);
         }
-        canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF, Canvas.ALL_SAVE_FLAG);
+        canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), 0xFF);
 
         float rad = size / 2 - (1 + circleProgress) * AndroidUtilities.density;
         canvas.drawCircle(getMeasuredWidth() / 2, getMeasuredHeight() / 2, rad, paint);
@@ -177,7 +172,7 @@ public class RadioButton extends View {
         }
         canvas.restore();
         if (icon != null) {
-            final int finalIconColor = ColorUtils.blendARGB(color, checkedColor, clamp(progress, 1, 0));
+            final int finalIconColor = blendARGB(color, checkedColor, clamp(progress, 1, 0));
             if (iconColor != finalIconColor) {
                 icon.setColorFilter(new PorterDuffColorFilter(iconColor = finalIconColor, PorterDuff.Mode.SRC_IN));
             }
@@ -189,6 +184,15 @@ public class RadioButton extends View {
             );
             icon.draw(canvas);
         }
+    }
+
+    private static int blendARGB(int color1, int color2, float ratio) {
+        final float inverseRatio = 1f - ratio;
+        float a = Color.alpha(color1) * inverseRatio + Color.alpha(color2) * ratio;
+        float r = Color.red(color1) * inverseRatio + Color.red(color2) * ratio;
+        float g = Color.green(color1) * inverseRatio + Color.green(color2) * ratio;
+        float b = Color.blue(color1) * inverseRatio + Color.blue(color2) * ratio;
+        return Color.argb(Math.round(a), Math.round(r), Math.round(g), Math.round(b));
     }
 
     private float clamp(float value, float maxValue, float minValue) {

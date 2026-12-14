@@ -24,11 +24,13 @@ public final class RuntimeMappings {
     private static volatile boolean ready;
     private static boolean started;
     private static volatile boolean verifiedLegacy;
+    private static volatile String activeDigest;
     private static volatile String summary = "compatibility scan pending";
     private RuntimeMappings() {}
     public static Mapping active() { return active; }
     public static boolean isReady() { return ready; }
     public static boolean mayUseLegacyTable() { return verifiedLegacy; }
+    public static String apkDigest() { return activeDigest; }
     public static String summary() { return summary; }
 
     public static void prefetch(String packageName, ClassLoader loader) {
@@ -36,6 +38,10 @@ public final class RuntimeMappings {
         int start = text.indexOf("/data/app/"), end = start < 0 ? -1 : text.indexOf(".apk", start);
         if (end > start) start(packageName, new File(text.substring(start, end + 4)),
                 new File("/data/user/" + android.os.Process.myUid() / 100000 + "/" + packageName + "/cache"));
+    }
+
+    public static void prefetch(String packageName, File apk, File cacheDir) {
+        start(packageName, apk, cacheDir);
     }
 
     public static void whenReady(Context context, Runnable callback) {
@@ -47,20 +53,43 @@ public final class RuntimeMappings {
     }
 
     private static void start(String pkg, File apk, File cacheDir) {
+        if (apk == null || !apk.isFile() || cacheDir == null) return;
         synchronized (lock) { if (started) return; started = true; }
         Thread worker = new Thread(() -> {
             long began = System.nanoTime();
             try {
-                String digest = sha256(apk);
-                // Only this exact, previously audited Play Store APK may supplement missing symbols.
-                verifiedLegacy = pkg.equals("org.telegram.messenger") && digest.equals(
-                        "7ebd25d6bce15f7195b0b06d0c74d276182e203e6012eabf57d951daccb9b8e5");
                 File dir = new File(cacheDir, "televip-compat");
-                File cache = new File(dir, "mapping-" + digest + "-f" + TelegramFingerprints.VERSION + "-i1.txt");
+                String stamp = fastStamp(apk);
+                File sidecar = new File(dir, "fast-v1-f" + TelegramFingerprints.VERSION + ".txt");
+                String digest = null;
                 Mapping mapping = null;
-                if (cache.isFile()) {
-                    try { mapping = Mapping.deserialize(read(cache)); }
-                    catch (Exception corrupt) { Logger.w("Compatibility cache rejected: " + corrupt); }
+                if (stamp != null && sidecar.isFile()) {
+                    try {
+                        String[] meta = read(sidecar).split("\n", -1);
+                        if (meta.length >= 3 && stamp.equals(meta[0]) && meta[1].length() == 64 && !meta[2].isEmpty()) {
+                            File fastCache = new File(dir, meta[2]);
+                            if (fastCache.isFile()) {
+                                mapping = Mapping.deserialize(read(fastCache));
+                                digest = meta[1];
+                                summary = "cached symbols=" + mapping.size();
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        mapping = null;
+                        digest = null;
+                    }
+                }
+                if (digest == null) digest = sha256(apk);
+                activeDigest = digest;
+                // Only this exact, previously audited Play Store APK may supplement missing symbols.
+                verifiedLegacy = "org.telegram.messenger".equals(pkg) && digest.equals(
+                        "7ebd25d6bce15f7195b0b06d0c74d276182e203e6012eabf57d951daccb9b8e5");
+                File cache = new File(dir, "mapping-" + digest + "-f" + TelegramFingerprints.VERSION + "-i1.txt");
+                if (mapping == null && cache.isFile()) {
+                    try {
+                        mapping = Mapping.deserialize(read(cache));
+                        summary = "cached symbols=" + mapping.size();
+                    } catch (Exception corrupt) { Logger.w("Compatibility cache rejected: " + corrupt); }
                 }
                 if (mapping == null) {
                     Resolver.Report report = new Resolver.Report();
@@ -76,7 +105,13 @@ public final class RuntimeMappings {
                                 if (!old.equals(cache) && old.getName().startsWith("mapping-") && old.getName().endsWith(".txt")) old.delete();
                         } catch (IOException failure) { Logger.w("Compatibility cache write failed: " + failure); }
                     }
-                } else summary = "cached symbols=" + mapping.size();
+                }
+                if (stamp != null && (dir.isDirectory() || dir.mkdirs())) {
+                    String expectedMeta = stamp + "\n" + digest + "\n" + cache.getName() + "\n";
+                    try {
+                        if (!sidecar.isFile() || !expectedMeta.equals(read(sidecar))) write(sidecar, expectedMeta);
+                    } catch (IOException ignored) {}
+                }
                 active = mapping;
                 summary += ", legacy supplement=" + verifiedLegacy + ", time=" + (System.nanoTime()-began)/1000000 + " ms";
                 Logger.l("Compatibility: " + summary);
@@ -95,6 +130,22 @@ public final class RuntimeMappings {
         }, "TeleVip-compat");
         worker.setPriority(Thread.NORM_PRIORITY - 1);
         worker.start();
+    }
+
+    private static String fastStamp(File apk) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(apk)) {
+            StringBuilder sb = new StringBuilder(128);
+            sb.append(apk.getAbsolutePath()).append('|').append(apk.length()).append('|').append(apk.lastModified());
+            for (int n = 1; ; n++) {
+                String name = n == 1 ? "classes.dex" : "classes" + n + ".dex";
+                java.util.zip.ZipEntry entry = zip.getEntry(name);
+                if (entry == null) break;
+                sb.append('|').append(name).append(':').append(entry.getSize()).append(':').append(entry.getCrc());
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static String sha256(File file) throws Exception {

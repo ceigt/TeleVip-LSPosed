@@ -75,6 +75,7 @@ public class ConverterCalendar {
     }
 
     public static CalendarDate toCalendar(Date date) {
+        if (date == null || ConfigManager.customCalendar == null) return null;
         if (ConfigManager.customCalendar.getCustomCalendar() == 1) {
             return new CalendarDate(toHijri(date));
         } else if (ConfigManager.customCalendar.getCustomCalendar() == 2) {

@@ -6,6 +6,7 @@ import android.os.Process;
 import android.text.TextUtils;
 import com.my.televip.application.ApplicationLoaderHook;
 import com.my.televip.Configs.ConfigManager;
+import com.my.televip.features.messages.LocalData;
 import com.my.televip.features.messages.ShowDeletedMessages;
 import com.my.televip.logging.Logger;
 import com.my.televip.virtuals.SQLite.SQLiteCursor;
@@ -55,8 +56,9 @@ public final class MessageStorage {
                 try {
                     if (!ConfigManager.showDeletedMessages.isEnable() || messagesStorage.getAccountUserId() != accountId) return;
                     SQLiteDatabase db = messagesStorage.getDatabase();
-                    markTable(messagesStorage, db, "messages_v2", dialogId, snapshot,session);
-                    markTable(messagesStorage, db, "messages_topics", dialogId, snapshot,session);
+                    java.util.Set<String> captured = new java.util.HashSet<>();
+                    markTable(messagesStorage, db, "messages_v2", dialogId, snapshot, session, captured);
+                    markTable(messagesStorage, db, "messages_topics", dialogId, snapshot, session, captured);
                 } catch (Throwable error) { Logger.e(error); }
             });
         } catch (Throwable error) { Logger.e(error); }
@@ -64,7 +66,7 @@ public final class MessageStorage {
 
     /** Repair pins retained by an earlier module build, only for locally flagged cached rows. */
     public static void reconcileDeletedPins(MessagesStorage storage, long dialog) {
-        if (dialog == 0 || (dialog & 0xffffffffL) == 0) return;
+        if (dialog == 0 || LocalData.isEncryptedDialog(dialog)) return;
         long account = storage.getAccountUserId();
         if (account == 0) return;
         storage.getStorageQueue().postRunnable(() -> {
@@ -107,48 +109,57 @@ public final class MessageStorage {
         try{XposedHelpers.callMethod(replacement,Obfuscate.getMethodName(target,"serializeToStream"),result.nativeByteBuffer);result.position(0);return result;}
         catch(Throwable error){result.reuse();throw new IllegalStateException("Cannot normalize legacy message",error);}
     }
-    private static void markTable(MessagesStorage storage, SQLiteDatabase db, String table, long dialogId, ArrayList<Integer> ids,com.my.televip.Database.LocalStateStore.Session session) throws Exception {
-        SQLiteCursor cursor = null;
-        SQLitePreparedStatement statement = null;
-        java.util.Map<Long,ArrayList<Integer>> pins = new java.util.HashMap<>();
-        if ("messages_v2".equals(table) && dialogId != 0) pins.put(dialogId, new ArrayList<>(ids));
+    private static void markTable(MessagesStorage storage, SQLiteDatabase db, String table, long dialogId, ArrayList<Integer> ids, com.my.televip.Database.LocalStateStore.Session session, java.util.Set<String> captured) throws Exception {
+        java.util.Map<Long, java.util.Set<Integer>> pins = new java.util.HashMap<>();
+        if ("messages_v2".equals(table) && dialogId != 0) pins.put(dialogId, new java.util.LinkedHashSet<>(ids));
         try {
-            cursor = db.queryFinalized("SELECT data,mid,uid FROM " + table + " WHERE "
-                    + (dialogId == 0 ? "is_channel" : "uid") + " = " + dialogId
-                    + " AND mid IN (" + TextUtils.join(",", ids) + ")", new Object[0]);
-            statement = db.executeFast("UPDATE " + table + " SET data = ? WHERE uid = ? AND mid = ?");
-            while (cursor.next()) {
-                NativeByteBuffer data = cursor.byteBufferValue(0);
-                if (data == null || data.nativeByteBuffer == null) continue;
+            for (int offset = 0; offset < ids.size(); offset += 500) {
+                java.util.List<Integer> chunk = ids.subList(offset, Math.min(ids.size(), offset + 500));
+                SQLiteCursor cursor = null;
+                SQLitePreparedStatement statement = null;
                 try {
-                    data.position(0);
-                    int constructor=data.readInt32(true);
-                    if(constructor==0x22eb6aba||constructor==0x9f8d60bb||constructor==0x05f46804||constructor==0x83e5de54){
-                        NativeByteBuffer normalized=normalizeLegacy(data,constructor,storage.getAccountUserId(),cursor.intValue(1));
-                        data.reuse();data=normalized;
+                    cursor = db.queryFinalized("SELECT data,mid,uid FROM " + table + " WHERE "
+                            + (dialogId == 0 ? "is_channel" : "uid") + " = " + dialogId
+                            + " AND mid IN (" + TextUtils.join(",", chunk) + ")", new Object[0]);
+                    statement = db.executeFast("UPDATE " + table + " SET data = ? WHERE uid = ? AND mid = ?");
+                    while (cursor.next()) {
+                        NativeByteBuffer data = cursor.byteBufferValue(0);
+                        if (data == null || data.nativeByteBuffer == null) continue;
+                        try {
+                            data.position(0);
+                            int constructor=data.readInt32(true);
+                            if(constructor==0x22eb6aba||constructor==0x9f8d60bb||constructor==0x05f46804||constructor==0x83e5de54){
+                                NativeByteBuffer normalized=normalizeLegacy(data,constructor,storage.getAccountUserId(),cursor.intValue(1));
+                                data.reuse();data=normalized;
+                            }
+                            data.position(4);
+                            int flags = data.readInt32(true);
+                            data.position(4);
+                            data.writeInt32(flags | ShowDeletedMessages.FLAG_DELETED);
+                            data.position(0);
+                            statement.requery();
+                            statement.bindByteBuffer(1, data);
+                            long rowUid = cursor.longValue(2);
+                            int rowMid = cursor.intValue(1);
+                            statement.bindLong(2, rowUid);
+                            statement.bindInteger(3, rowMid);
+                            statement.step();
+                            if ("messages_v2".equals(table)) {
+                                pins.computeIfAbsent(rowUid, key -> new java.util.LinkedHashSet<>()).add(rowMid);
+                            }
+                            if (captured.add(rowUid + ":" + rowMid)) {
+                                LocalData.capture(storage, rowUid, rowMid, data, session);
+                            }
+                        } finally { data.reuse(); }
                     }
-                    data.position(4);
-                    int flags = data.readInt32(true);
-                    data.position(4);
-                    data.writeInt32(flags | ShowDeletedMessages.FLAG_DELETED);
-                    data.position(0);
-                    statement.requery();
-                    statement.bindByteBuffer(1, data);
-                    statement.bindLong(2, cursor.longValue(2));
-                    statement.bindInteger(3, cursor.intValue(1));
-                    statement.step();
-                    if ("messages_v2".equals(table)) {
-                        ArrayList<Integer> group = pins.computeIfAbsent(cursor.longValue(2), key -> new ArrayList<>());
-                        if (!group.contains(cursor.intValue(1))) group.add(cursor.intValue(1));
-                    }
-                    com.my.televip.features.messages.LocalData.capture(storage, cursor.longValue(2), cursor.intValue(1), data,session);
-                } finally { data.reuse(); }
+                } finally {
+                    try { if (cursor != null) cursor.dispose(); }
+                    finally { if (statement != null) statement.dispose(); }
+                }
             }
         } finally {
-            try { if (cursor != null) cursor.dispose(); }
-            finally { if (statement != null) statement.dispose(); }
-            for (java.util.Map.Entry<Long,ArrayList<Integer>> pin : pins.entrySet())
-                storage.clearPinnedReferences(pin.getKey(), pin.getValue());
+            for (java.util.Map.Entry<Long, java.util.Set<Integer>> pin : pins.entrySet())
+                storage.clearPinnedReferences(pin.getKey(), new ArrayList<>(pin.getValue()));
         }
     }
 }

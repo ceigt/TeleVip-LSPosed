@@ -9,74 +9,87 @@ import com.my.televip.logging.Logger;
 
 public class ConfigPreferences {
 
-    private static SharedPreferences sharedPreferences;
+    private static volatile SharedPreferences sharedPreferences;
 
 
     public static void init(){
-        sharedPreferences = forContext(ApplicationLoaderHook.getApplicationContext());
+        android.content.Context context = ApplicationLoaderHook.getApplicationContext();
+        if (context != null) sharedPreferences = forContext(context);
+    }
+
+    private static SharedPreferences prefs() {
+        SharedPreferences current = sharedPreferences;
+        if (current == null) {
+            init();
+            current = sharedPreferences;
+        }
+        return current;
     }
 
     public static SharedPreferences forContext(Context context) {
         return context.getSharedPreferences("TeleVip", Activity.MODE_PRIVATE);
     }
 
-    public static boolean contains(String key) { return sharedPreferences.contains(key); }
+    public static boolean contains(String key) {
+        SharedPreferences prefs = prefs();
+        return prefs != null && prefs.contains(key);
+    }
 
     public static boolean getBoolean(String key) {
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return false;
         try {
-            return sharedPreferences.getBoolean(key, false);
+            return prefs.getBoolean(key, false);
         } catch (ClassCastException e) {
-            sharedPreferences.edit().remove(key).apply();
+            prefs.edit().remove(key).apply();
             return false;
         }
     }
 
     public static void putBoolean(String key, boolean b) {
-        try {
-            sharedPreferences.edit().putBoolean(key, b).apply();
-        } catch (ClassCastException e) {
-            sharedPreferences.edit().remove(key).apply();
-        }
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return;
+        prefs.edit().putBoolean(key, b).apply();
     }
     public static int getInt(String key) {
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return 0;
         try {
-            return sharedPreferences.getInt(key, 0);
+            return prefs.getInt(key, 0);
         } catch (ClassCastException e) {
-            sharedPreferences.edit().remove(key).apply();
+            prefs.edit().remove(key).apply();
             return 0;
         }
     }
 
     public static void putInt(String key, int var) {
-        try {
-            sharedPreferences.edit().putInt(key, var).apply();
-        } catch (ClassCastException e) {
-            sharedPreferences.edit().remove(key).apply();
-        }
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return;
+        prefs.edit().putInt(key, var).apply();
     }
 
     public static String getString(String key) {
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return null;
         try {
-            return sharedPreferences.getString(key, null);
+            return prefs.getString(key, null);
         } catch (ClassCastException e) {
-
-            sharedPreferences.edit().remove(key).apply();
+            prefs.edit().remove(key).apply();
             return null;
         }
     }
 
     public static void putString(String key, String v) {
-        try {
-            sharedPreferences.edit().putString(key, v).apply();
-        } catch (ClassCastException e) {
-            sharedPreferences.edit().remove(key).apply();
-        }
+        SharedPreferences prefs = prefs();
+        if (prefs == null) return;
+        prefs.edit().putString(key, v).apply();
     }
 
     public static void remove(String key){
         try {
-            if (key == null) return;
-            sharedPreferences.edit().remove(key).apply();
+            SharedPreferences prefs = prefs();
+            if (key == null || prefs == null) return;
+            prefs.edit().remove(key).apply();
         } catch (Throwable t){
             Logger.e(t);
         }

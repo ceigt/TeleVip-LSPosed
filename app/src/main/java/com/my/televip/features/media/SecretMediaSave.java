@@ -33,6 +33,10 @@ public class SecretMediaSave {
     public static void rememberPath(Object message, File path) {paths.remember(message, path);}
     private static final MediaOpenScope openingInRegularViewer = new MediaOpenScope();
 
+    private static boolean enabled() {
+        return ConfigManager.secretMediaSave != null && ConfigManager.secretMediaSave.isEnable();
+    }
+
     public static synchronized void init() {
         try (HookInstallation attempt = HookInstallation.begin()) {
             if (!isEnable) {
@@ -41,18 +45,19 @@ public class SecretMediaSave {
                     Method secret = null;
                     for (Method method : ClassLoad.getClass(ClassNames.MESSAGE_OBJECT).getDeclaredMethods())
                         if (method.getName().equals(Obfuscate.getMethodName("MessageObject", "isSecret"))
-                                && method.getReturnType() == boolean.class && method.getParameterCount() == 0) secret = method;
+                                && method.getReturnType() == boolean.class && method.getParameterCount() == 0
+                                && !java.lang.reflect.Modifier.isStatic(method.getModifiers())) secret = method;
                     if (secret != null) HMethod.hookMethod(secret, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.secretMediaSave.isEnable() && openingInRegularViewer.contains(param.thisObject)) param.setResult(false);
+                            if (enabled() && openingInRegularViewer.contains(param.thisObject)) param.setResult(false);
                         }
                     });
                     if (ClientManager.is(ClientManager.Client.Telegram)) {
                         HMethod.hookMethod(ClassLoad.getClass(ClassNames.MESSAGE_OBJECT), Obfuscate.getMethodName("MessageObject", "needDrawBluredPreview"), new BaseMethodHook() {
                             @Override
                             protected void beforeMethod(MethodHookParam param) {
-                                if (ConfigManager.secretMediaSave.isEnable() && openingInRegularViewer.contains(param.thisObject))
+                                if (enabled() && openingInRegularViewer.contains(param.thisObject))
                                     param.setResult(false);
                             }
                         });
@@ -63,13 +68,13 @@ public class SecretMediaSave {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
                             try {
-                                if (ConfigManager.secretMediaSave.isEnable() && param.args[0] != null) {
+                                if (enabled() && param.args[0] != null) {
                                     ChatMessageCell messageCell = new ChatMessageCell(param.args[0]);
                                     if (messageCell.getChatMessageCell() != null) {
                                         MessageObject messageObject = messageCell.getMessageObject();
-                                        if (messageObject.getMessageObject() != null) {
+                                        if (messageObject != null && messageObject.getMessageObject() != null) {
                                             TLRPC.Message message = messageObject.getMessageOwner();
-                                            if (message != null) openingInRegularViewer.enter(param, messageObject.getMessageObject(), message::getTtl, message::setTtl);
+                                            if (message != null && message.get_Message() != null) openingInRegularViewer.enter(param, messageObject.getMessageObject(), message::getTtl, message::setTtl);
                                         }
                                         if (!ClientManager.is(ClientManager.Client.Telegram)) bindPhotoViewerToActivity(messageCell);
                                     }
@@ -85,10 +90,10 @@ public class SecretMediaSave {
                     }));
                 }
 
-                if (attempt.require(ClassLoad.getClass(ClassNames.FILE_LOADER))) {
+                if (!ClientManager.is(ClientManager.Client.Telegram) && attempt.require(ClassLoad.getClass(ClassNames.FILE_LOADER))) {
                     BaseMethodHook pathHook = new BaseMethodHook() {
                         @Override protected void beforeMethod(MethodHookParam param) {
-                            if (!ConfigManager.secretMediaSave.isEnable()) return;
+                            if (!enabled()) return;
                             File path = paths.find(param.args[0]);
                             if (path != null && path.isFile()) param.setResult(path);
                         }
@@ -99,7 +104,7 @@ public class SecretMediaSave {
                 }
 
 
-                if (ConfigManager.secretMediaSave.isEnable() && !ClientManager.is(ClientManager.Client.Telegram))
+                if (enabled() && !ClientManager.is(ClientManager.Client.Telegram))
                     SecretMediaViewer.openMedia();
                 isEnable = attempt.isComplete();
             }

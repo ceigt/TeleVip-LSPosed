@@ -3,6 +3,7 @@ package com.my.televip;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.os.Handler;
 import android.os.Looper;
 import com.my.televip.application.ApplicationLoaderHook;
@@ -18,6 +19,7 @@ import com.my.televip.obfuscate.BootstrapRequests;
 import com.my.televip.Configs.ConfigManager;
 import com.my.televip.features.ghostMode.GhostMode;
 import com.my.televip.utils.Utils;
+import java.io.File;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainHook {
@@ -27,13 +29,21 @@ public final class MainHook {
     private int attempts;
     private boolean retryScheduled;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    public void handleLoadPackage(String packageName,ClassLoader loader) {
+    public void handleLoadPackage(String packageName, ClassLoader loader) {
+        handleLoadPackage(packageName, loader, null);
+    }
+    public void handleLoadPackage(String packageName, ClassLoader loader, ApplicationInfo appInfo) {
         if (!ClientManager.containsPackage(packageName,loader) || !attached.compareAndSet(false,true)) return;
         Utils.classLoader=loader;Utils.pkgName=packageName;
         if ("org.telegram.messenger".equals(packageName))
             com.my.televip.features.telegram.TelegramIdentity.installEarly(loader);
         BootstrapRequests.install(loader);
-        RuntimeMappings.prefetch(packageName,loader);
+        BootstrapRequests.startWatchdog();
+        if (appInfo != null && appInfo.sourceDir != null && appInfo.dataDir != null) {
+            RuntimeMappings.prefetch(packageName, new File(appInfo.sourceDir), new File(appInfo.dataDir, "cache"));
+        } else {
+            RuntimeMappings.prefetch(packageName, loader);
+        }
         HMethod.hookMethod(Application.class,"attach",Context.class,new BaseMethodHook() {
             @Override protected void afterMethod(MethodHookParam param) {
                 Context context = (Context)param.args[0];
@@ -46,6 +56,7 @@ public final class MainHook {
         });
         HMethod.hookMethod(Activity.class,"onActivityResult",int.class,int.class,android.content.Intent.class,new BaseMethodHook(){
             @Override protected void beforeMethod(MethodHookParam p){
+                if(!com.my.televip.features.messages.ArchiveUi.hasPendingPicker())return;
                 Activity activity=(Activity)p.thisObject;
                 if(packageName.equals(activity.getPackageName())&&com.my.televip.features.messages.ArchiveUi.captureEarlyResult(activity,(int)p.args[0],(int)p.args[1],(android.content.Intent)p.args[2]))p.setResult(null);
             }
@@ -65,10 +76,17 @@ public final class MainHook {
         });
     }
     private void queue(Context activity) {
-        if (queued || attempts >= 3 || started && privacyReady()) return;
+        if (activity == null || queued || attempts >= 3 || started && privacyReady()) return;
         if(RuntimeMappings.isReady()) {start();return;}
+        Context app = activity.getApplicationContext();
+        if (app == null) app = activity;
         queued=true;
-        RuntimeMappings.whenReady(activity.getApplicationContext(),()->{queued=false;start();});
+        try {
+            RuntimeMappings.whenReady(app,()->{queued=false;start();});
+        } catch (Throwable error) {
+            queued = false;
+            Logger.e(error);
+        }
     }
     private boolean privacyReady() {
         return ConfigManager.hideSeen != null && (!ConfigManager.isGhostMode() || GhostMode.isEnable);
@@ -92,18 +110,19 @@ public final class MainHook {
             attempts++;
             started = TeleVip.startHook();
         }
-        if (privacyReady()) PrivacyStatus.clear("privacy-init");
+        boolean readyNow = privacyReady();
+        if (readyNow) PrivacyStatus.clear("privacy-init");
         else PrivacyStatus.report("privacy-init", "Privacy initialization incomplete; selective fallback active");
-        // The permanent bootstrap interceptor protects known privacy requests when the feature hook fails.
-        // Never retain all traffic merely because a settings/UI hook is unavailable.
-        BootstrapRequests.release();
-        boolean complete = background ? backgroundStarted && privacyReady() : started && privacyReady();
+        int usedAttempts = background ? backgroundAttempts : attempts;
+        // Release held startup requests once privacy is ready or retries are exhausted.
+        if (readyNow || usedAttempts >= 3) BootstrapRequests.release();
+        boolean complete = background ? backgroundStarted && readyNow : started && readyNow;
         if (complete) {
             PrivacyStatus.clear("startup-timeout");
             if (!background) PrivacyStatus.clear("settings-init");
         } else {
             if (!background && !started) PrivacyStatus.report("settings-init", "Settings initialization incomplete; retrying");
-            if ((background ? backgroundAttempts : attempts) < 3) retry();
+            if (usedAttempts < 3) retry();
         }
         Logger.l((background ? "Background" : "Startup") + " ready=" + complete + "; " + RuntimeMappings.summary());
         HookHealth.logReport();

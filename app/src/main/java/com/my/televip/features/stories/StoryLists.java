@@ -52,6 +52,8 @@ public final class StoryLists {
         @Override public boolean addAll(Collection<?> values) { return addAll(size(), values); }
         @Override public boolean addAll(int index, Collection<?> values) {
             if (index < 0 || index > size()) throw new IndexOutOfBoundsException();
+            if (values.isEmpty()) return false;
+            if (!disabled.getAsBoolean()) return super.addAll(index, values);
             int at = index;
             for (Object value : new ArrayList<>(values)) if (!drops(value)) super.add(at++, value);
             return at != index;

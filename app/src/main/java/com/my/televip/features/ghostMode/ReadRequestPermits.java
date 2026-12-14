@@ -11,6 +11,7 @@ public final class ReadRequestPermits {
     private static final int MAX_PENDING = 128;
     private final IdentityHashMap<Object, Permit> pending = new IdentityHashMap<>();
     private final LongSupplier clock;
+    private volatile boolean hasPending;
 
     public ReadRequestPermits() { this(System::nanoTime); }
     public ReadRequestPermits(LongSupplier clock) { this.clock = clock; }
@@ -18,21 +19,36 @@ public final class ReadRequestPermits {
     public synchronized void allow(Object request, Object connection) {
         if (request == null || connection == null) throw new IllegalArgumentException("Missing request owner");
         long now = clock.getAsLong();
-        prune(now);
+        if (!pending.isEmpty()) prune(now);
         // Fail closed on overload; never broaden the bypass to other requests.
         if (pending.size() >= MAX_PENDING) throw new IllegalStateException("Too many pending read requests");
         pending.put(request, new Permit(connection, now));
+        hasPending = true;
     }
 
-    public synchronized boolean consume(Object request, Object connection) {
-        prune(clock.getAsLong());
-        Permit permit = pending.get(request);
-        if (permit == null || permit.connection != connection) return false;
+    public boolean consume(Object request, Object connection) {
+        if (!hasPending) return false;
+        synchronized (this) {
+            if (pending.isEmpty()) {
+                hasPending = false;
+                return false;
+            }
+            prune(clock.getAsLong());
+            Permit permit = pending.get(request);
+            if (permit == null || permit.connection != connection) {
+                hasPending = !pending.isEmpty();
+                return false;
+            }
+            pending.remove(request);
+            hasPending = !pending.isEmpty();
+            return true;
+        }
+    }
+
+    public synchronized void revoke(Object request) {
         pending.remove(request);
-        return true;
+        hasPending = !pending.isEmpty();
     }
-
-    public synchronized void revoke(Object request) { pending.remove(request); }
 
     private void prune(long now) {
         Iterator<Map.Entry<Object, Permit>> iterator = pending.entrySet().iterator();

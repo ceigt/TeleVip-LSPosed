@@ -5,6 +5,7 @@ param(
     [string]$Adb = 'adb'
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $runDir = Join-Path $repo ('app/build/regression/' + [guid]::NewGuid().ToString('N'))
 $classes = Join-Path $runDir 'classes'
@@ -33,7 +34,7 @@ $production = @(
     'MainHook.java', 'obfuscate/BootstrapRequests.java', 'obfuscate/StartupRequestQueue.java', 'obfuscate/StartupDispatchSelector.java',
     'diagnostics/PrivacyStatus.java', 'features/ghostMode/PrivacyProtection.java', 'features/ghostMode/PrivacyRequestKind.java',
     'features/ghostMode/PrivacyCallbacks.java', 'features/otherFeatures/AlwaysSaveMedia.java', 'features/media/MediaOpenScope.java',
-    'features/media/MediaHookSelector.java', 'features/media/MediaPathOverride.java', 'features/ui/AdResponseFilter.java'
+    'features/media/MediaHookSelector.java', 'features/media/MediaPathOverride.java', 'features/ui/AdResponseFilter.java',
     'features/messages/SaveEditsHistory.java', 'application/AndroidUtilities.java', 'features/telegram/GoogleTranslateTransport.java',
     'virtuals/messenger/UserConfig.java', 'virtuals/ui/BaseFragment.java', 'features/stories/StoryLists.java'
 )

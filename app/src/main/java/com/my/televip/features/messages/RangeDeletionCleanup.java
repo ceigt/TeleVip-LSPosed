@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Range completion Runnables also run on failure. Only the final successful RPC owns cleanup. */
 public final class RangeDeletionCleanup {
-    private static boolean installed;
-    private static final ThreadLocal<ArrayDeque<Frame>> scopes=ThreadLocal.withInitial(ArrayDeque::new);
+    private static volatile boolean installed;
+    private static final ThreadLocal<ArrayDeque<Frame>> scopes=new ThreadLocal<>();
     private static final class Frame {final Object call;Range range;Frame(Object call){this.call=call;}}
     private static final class Range {
         final Object owner;final int slot,min,max;final long dialog;final LocalStateStore.Session token;
@@ -37,18 +37,22 @@ public final class RangeDeletionCleanup {
             HMethod.hookMethod(ClassLoad.getClass(ClassNames.MESSAGES_CONTROLLER),Obfuscate.getMethodName("MessagesController","deleteMessagesRange"),
                 ArgsResolver.merge("deleteMessagesRange",new Class[]{long.class,long.class,int.class,int.class,boolean.class,Runnable.class},new BaseMethodHook(){
                     @Override protected void beforeMethod(MethodHookParam p){
-                        Frame frame=new Frame(p);scopes.get().push(frame);
+                        Frame frame=new Frame(p);
+                        ArrayDeque<Frame> stack=scopes.get();
+                        if(stack==null){stack=new ArrayDeque<>(2);scopes.set(stack);}
+                        stack.push(frame);
                         try{frame.range=new Range(p.thisObject,(long)p.args[0],(int)p.args[2],(int)p.args[3]);}catch(Throwable error){LocalData.issue(error);}
                     }
                     @Override protected void afterMethod(MethodHookParam p){
-                        ArrayDeque<Frame> stack=scopes.get();if(!stack.isEmpty()&&stack.peek().call==p)stack.pop();else stack.clear();
+                        ArrayDeque<Frame> stack=scopes.get();if(stack==null)return;
+                        if(!stack.isEmpty()&&stack.peek().call==p)stack.pop();else stack.clear();
                         if(stack.isEmpty())scopes.remove();
                     }
                 }));
             HMethod.hookMethod(ClassLoad.getClass(ClassNames.CONNECTIONS_MANAGER),Obfuscate.getMethodName("ConnectionsManager","sendRequestInternal"),
                 ArgsResolver.merge("sendRequestInternal",new Class[]{ClassLoad.getClass(ClassNames.TL_OBJECT),ClassLoad.getClass(ClassNames.REQUEST_DELEGATE),ClassLoad.getClass(ClassNames.REQUEST_DELEGATE_TIMESTAMP),ClassLoad.getClass(ClassNames.QUICK_ACK_DELEGATE),ClassLoad.getClass(ClassNames.WRITE_TO_SOCKET_DELEGATE),int.class,int.class,int.class,boolean.class,int.class},new BaseMethodHook(){
                     @Override protected void beforeMethod(MethodHookParam p){
-                        ArrayDeque<Frame> stack=scopes.get();if(stack.isEmpty()){scopes.remove();return;}
+                        ArrayDeque<Frame> stack=scopes.get();if(stack==null||stack.isEmpty())return;
                         if(stack.peek().range!=null)try{wrap(p,stack.peek().range);}catch(Throwable error){LocalData.issue(error);}
                     }
                 }));

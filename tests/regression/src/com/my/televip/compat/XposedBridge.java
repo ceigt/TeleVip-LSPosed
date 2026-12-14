@@ -7,8 +7,8 @@ import com.my.televip.hooks.HookInstallation;
 public final class XposedBridge {
     public static final AtomicInteger installations = new AtomicInteger();
     private static final Map<Executable,List<XC_MethodHook>> callbacks = new HashMap<>();
-    public static synchronized void hookMethod(Executable member,XC_MethodHook callback) {
-        HookInstallation.install(member,callback.getClass(),() -> {
+    public static synchronized boolean hookMethod(Executable member,XC_MethodHook callback) {
+        return HookInstallation.install(member,callback.getClass(),() -> {
             installations.incrementAndGet();
             callbacks.computeIfAbsent(member,k -> new ArrayList<>()).add(callback);
         });

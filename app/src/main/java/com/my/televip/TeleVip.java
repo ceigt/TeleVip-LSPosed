@@ -19,7 +19,8 @@ public class TeleVip {
     /** Privacy and storage hooks must also start in a service-only process. */
     public static boolean startBackgroundHooks() {
         try {
-            resolverRegistry.loadParameter();
+            if (com.my.televip.obfuscate.struct.ResolverRegistry.getResolverClass() != null)
+                resolverRegistry.loadParameter();
             Translator.init();
             AndroidUtilities.init();
             ConfigManager.loadAndRead();
@@ -32,7 +33,8 @@ public class TeleVip {
 
     public static boolean startHook() {
         try {
-            resolverRegistry.loadParameter();
+            if (com.my.televip.obfuscate.struct.ResolverRegistry.getResolverClass() != null)
+                resolverRegistry.loadParameter();
             Translator.init();
             AndroidUtilities.init();
             if (ClientManager.is(ClientManager.Client.Telegram)) {

@@ -1,11 +1,13 @@
 package com.my.televip.features.telegram;
 
+import com.my.televip.Class.ClassLoad;
 import com.my.televip.Configs.ConfigManager;
 import com.my.televip.base.BaseMethodHook;
 import com.my.televip.hooks.HMethod;
 import com.my.televip.hooks.HookInstallation;
 import com.my.televip.logging.Logger;
 import com.my.televip.features.ghostMode.PrivacyProtection;
+import com.my.televip.features.messages.LocalData;
 import com.my.televip.compat.XposedHelpers;
 import com.my.televip.obfuscate.Obfuscate;
 import com.my.televip.virtuals.messenger.UserConfig;
@@ -36,6 +38,9 @@ public final class GoogleTranslation {
                 thread.setDaemon(true);
                 return thread;
             });
+    static {
+        workers.allowCoreThreadTimeOut(true);
+    }
     private static final int MAX_OUTSTANDING = 35;
     private static final int MAX_SOURCES = 512;
     private static final long SOURCE_LIFETIME = 120000;
@@ -96,6 +101,7 @@ public final class GoogleTranslation {
             Field chatPeer = Host.field("TLRPC$InputPeer", "chat_id");
             Field channelPeer = Host.field("TLRPC$InputPeer", "channel_id");
             Class<?> requestType = Host.type("TLRPC$TL_messages_translateText");
+            Class<?> selfPeerType = ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_inputPeerSelf");
             java.lang.reflect.Constructor<?> textConstructor = Host.type("TLRPC$TL_textWithEntities").getDeclaredConstructor();
             java.lang.reflect.Constructor<?> resultConstructor = Host.type("TLRPC$TL_messages_translateResult").getDeclaredConstructor();
             Method callback = Host.method("RequestDelegate", "run", 2);
@@ -115,7 +121,7 @@ public final class GoogleTranslation {
                     MessageObject message = new MessageObject(call.args[0]);
                     long dialog = message.getDialogId();
                     int id = message.getMessageOwner().getId();
-                    if ((dialog & 0xffffffffL) == 0 || id <= 0) return;
+                    if (dialog == 0 || LocalData.isEncryptedDialog(dialog) || id <= 0) return;
                     int account = messageAccount.getInt(call.args[0]);
                     UserConfig config = UserConfig.getInstance(account);
                     long accountId = config.getClientUserId();
@@ -158,6 +164,7 @@ public final class GoogleTranslation {
                         long dialog = userPeer.getLong(peer);
                         if (dialog == 0) dialog = -chatPeer.getLong(peer);
                         if (dialog == 0) dialog = -channelPeer.getLong(peer);
+                        if (dialog == 0 && selfPeerType != null && selfPeerType.isInstance(peer)) dialog = accountId;
                         if (dialog == 0) return;
                         List<?> ids = (List<?>) idsField.get(request);
                         if (ids == null || ids.size() > 20) return;
@@ -193,20 +200,25 @@ public final class GoogleTranslation {
                             // Deliver a host error without logging the source text or transport details.
                         } finally {
                             Object answer = response;
-                            PrivacyProtection.post(() -> {
-                                try {
-                                    if (!job.current()) return;
-                                    if (answer != null && enabled()) {
-                                        callback.invoke(delegate, answer, null);
-                                    } else {
-                                        Object error = XposedHelpers.newInstance(Host.type("TLRPC$TL_error"));
-                                        XposedHelpers.setIntField(error, Obfuscate.getFieldName("TLRPC$TL_error", "code"), 500);
-                                        XposedHelpers.setObjectField(error, Obfuscate.getFieldName("TLRPC$TL_error", "text"), "TRANSLATION_FAILED");
-                                        callback.invoke(delegate, null, error);
-                                    }
-                                } catch (Throwable callbackFailure) { Logger.e(callbackFailure); }
-                                finally { synchronized (state) { jobs.remove(token, job); } }
-                            });
+                            try {
+                                PrivacyProtection.post(() -> {
+                                    try {
+                                        if (!job.current()) return;
+                                        if (answer != null && enabled()) {
+                                            callback.invoke(delegate, answer, null);
+                                        } else {
+                                            Object error = XposedHelpers.newInstance(Host.type("TLRPC$TL_error"));
+                                            XposedHelpers.setIntField(error, Obfuscate.getFieldName("TLRPC$TL_error", "code"), 500);
+                                            XposedHelpers.setObjectField(error, Obfuscate.getFieldName("TLRPC$TL_error", "text"), "TRANSLATION_FAILED");
+                                            callback.invoke(delegate, null, error);
+                                        }
+                                    } catch (Throwable callbackFailure) { Logger.e(callbackFailure); }
+                                    finally { synchronized (state) { jobs.remove(token, job); } }
+                                });
+                            } catch (Throwable postFailure) {
+                                synchronized (state) { jobs.remove(token, job); }
+                                Logger.e(postFailure);
+                            }
                         }
                         return null;
                     });

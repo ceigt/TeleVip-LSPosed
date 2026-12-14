@@ -43,7 +43,8 @@ public class PhotoViewer {
         }
 
         public PlaceProviderObject getPlaceForPhoto(MessageObject messageObject, Object fileLocation, int index, boolean needPreview, boolean closing) {
-            return new PlaceProviderObject(XposedHelpers.callMethod(photoViewerProvider,  Obfuscate.getMethodName("PhotoViewer$PhotoViewerProvider", "getPlaceForPhoto"), messageObject.getMessageObject(), fileLocation, index, needPreview, closing));
+            Object raw = XposedHelpers.callMethod(photoViewerProvider, Obfuscate.getMethodName("PhotoViewer$PhotoViewerProvider", "getPlaceForPhoto"), messageObject.getMessageObject(), fileLocation, index, needPreview, closing);
+            return raw == null ? null : new PlaceProviderObject(raw);
         }
 
         public Object getPhotoViewerProvider() {

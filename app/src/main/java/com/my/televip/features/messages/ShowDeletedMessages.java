@@ -19,6 +19,7 @@ import com.my.televip.virtuals.messenger.MessagesStorage;
 import com.my.televip.virtuals.tgnet.TLRPC;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 
 public class ShowDeletedMessages {
 
@@ -38,28 +39,38 @@ public class ShowDeletedMessages {
             LongSparseArray dialogMessage = messagesController.getDialogMessage();
 
             ArrayList<Object> dialogMessages = dialogMessage.get(-channelMessages.getChannelID());
-            if (dialogMessages != null) {
+            ArrayList<Integer> msgIds = channelMessages.getMessages();
+            if (dialogMessages != null && msgIds != null && !msgIds.isEmpty()) {
+                HashSet<Integer> idSet = new HashSet<>(msgIds);
                 for (final Object msgObj : dialogMessages) {
+                    if (msgObj == null) continue;
                     TLRPC.Message owner = new MessageObject(msgObj).getMessageOwner();
-                    if (channelMessages.getMessages().contains(owner.getId())) {
+                    if (owner != null && idSet.contains(owner.getId())) {
                         owner.setFlags(owner.getFlags() | FLAG_DELETED);
                     }
                 }
             }
 
-            markMessagesDeletedForController(messagesController.getMessagesStorage(), -channelMessages.getChannelID(), channelMessages.getMessages());
+            if (msgIds != null && !msgIds.isEmpty()) {
+                markMessagesDeletedForController(messagesController.getMessagesStorage(), -channelMessages.getChannelID(), msgIds);
+            }
         }
 
         if (updateDeleteMessages) {
             ArrayList<Integer> messages = new TLRPC.TL_updateDeleteMessages(item).getMessages();
+            if (messages == null || messages.isEmpty()) return;
             SparseArray<Object> dialogMessages = messagesController.getDialogMessagesByIds();
-            for (int id : messages) {
-                Object msgObj = dialogMessages.get(id);
-                if (msgObj == null) {
-                    continue;
-                } else {
-                    TLRPC.Message owner = new MessageObject(msgObj).getMessageOwner();
-                    owner.setFlags(owner.getFlags() | FLAG_DELETED);
+            if (dialogMessages != null) {
+                for (int id : messages) {
+                    Object msgObj = dialogMessages.get(id);
+                    if (msgObj == null) {
+                        continue;
+                    } else {
+                        TLRPC.Message owner = new MessageObject(msgObj).getMessageOwner();
+                        if (owner != null) {
+                            owner.setFlags(owner.getFlags() | FLAG_DELETED);
+                        }
+                    }
                 }
             }
             markMessagesDeletedForController(messagesController.getMessagesStorage(), 0, messages);
@@ -88,6 +99,7 @@ public class ShowDeletedMessages {
                                         ArrayList<Object> result = new ArrayList<>();
 
                                         for (Object update : updates) {
+                                            if (update == null) continue;
 
                                             String name = update.getClass().getName();
 

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 /** Native settings row resolved from this build, with a callback fallback for inlined methods. */
 public final class NativeSettingsEntry {
     private static boolean installed;
+    private static volatile int cachedIcon = -1;
     private NativeSettingsEntry() {}
     public static synchronized boolean init() {
         if (installed) return true;
@@ -79,27 +80,34 @@ public final class NativeSettingsEntry {
     }
     @SuppressWarnings("unchecked")
     private static void addRow(ArrayList<?> source,Method create) {
+        if(source==null) return;
         try {
             ArrayList<Object> items=(ArrayList<Object>)source;
             int position=items.size();
             for(int i=0;i<items.size();i++) {
-                int value=id(items.get(i));
+                Object entry=items.get(i);
+                if(entry==null) continue;
+                int value=id(entry);
                 if(value==SettingsFallback.ROW_ID) return;
                 if(value==1) position=i;
             }
             Activity activity=Utils.getCurrentActivity();
             if(activity==null) return;
-            int icon=activity.getResources().getIdentifier("settings_features","drawable",Utils.pkgName);
+            int icon=cachedIcon;
+            if(icon<0) {
+                icon=activity.getResources().getIdentifier("settings_features","drawable",Utils.pkgName);
+                cachedIcon=icon;
+            }
             Object[] args=create.getParameterCount()==7
                     ? new Object[]{SettingsFallback.ROW_ID,-1007845,-1996271,icon,"TeleVip","TeleVip settings",null}
                     : new Object[]{SettingsFallback.ROW_ID,-1007845,-1996271,icon,"TeleVip","TeleVip settings"};
             items.add(position,create.invoke(null,args));
         } catch(Throwable error) {Logger.e(error);}
     }
-    private static int id(Object item) {return XposedHelpers.getIntField(item,Obfuscate.getFieldName("UItem","id"));}
+    private static int id(Object item) {return item==null ? 0 : XposedHelpers.getIntField(item,Obfuscate.getFieldName("UItem","id"));}
     private static void open() {
         Activity activity=Utils.getCurrentActivity();
-        if(activity!=null && !activity.isFinishing()) SettingsFallback.showSettings(activity);
+        if(activity!=null && !activity.isFinishing() && !activity.isDestroyed()) SettingsFallback.showSettings(activity);
     }
     private static <T> T argument(Object[] args,Class<T> type) {
         if(args!=null) for(Object arg:args) if(type.isInstance(arg)) return type.cast(arg);

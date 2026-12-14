@@ -87,7 +87,10 @@ public final class Mapping {
     public static Mapping deserialize(String text) {
         if (!text.startsWith("TELEVIP_MAPPING_1\n") || !text.endsWith("\n")) throw new IllegalArgumentException("Invalid mapping cache");
         Mapping mapping = new Mapping();
-        for (String line : text.substring("TELEVIP_MAPPING_1\n".length()).split("\n")) {
+        String body = text.substring("TELEVIP_MAPPING_1\n".length());
+        if (body.isEmpty()) return mapping;
+        for (String line : body.split("\n")) {
+            if (line.isEmpty()) continue;
             String[] parts = line.split("\t", -1);
             if (parts.length != 3 || parts[0].length() != 1 || parts[1].isEmpty()) throw new IllegalArgumentException("Malformed mapping row");
             switch (parts[0].charAt(0)) {

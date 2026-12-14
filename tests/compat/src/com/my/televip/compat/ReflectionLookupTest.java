@@ -24,6 +24,8 @@ public final class ReflectionLookupTest {
         public String wide(long value) { return "long"; }
         public String wrapper(Integer value) { return "wrapper"; }
         public String wrapper(int value) { return "primitive"; }
+        public String overloaded(int value) { return "primitive"; }
+        public String overloaded(Object value) { return "object"; }
         public String bool(boolean value) { return "boolean"; }
         public static String mode(String value) { return "static"; }
         public String mode(Object value) { return "instance"; }
@@ -58,6 +60,8 @@ public final class ReflectionLookupTest {
         rejects(() -> method("bool", 1));
         rejects(() -> method("number", (Object)null));
         check(method("wrapper", 1).getParameterTypes()[0] == Integer.class);
+        check(method("overloaded", 1).getParameterTypes()[0] == int.class);
+        check(method("overloaded", "x").getParameterTypes()[0] == Object.class);
         check(method("mode", "x").getParameterTypes()[0] == Object.class);
         check(Modifier.isStatic(ReflectionLookup.method(Target.class, "mode", new Object[]{"x"}, true).getModifiers()));
         rejects(() -> ReflectionLookup.method(Target.class, "ref", new Object[]{"x"}, true));

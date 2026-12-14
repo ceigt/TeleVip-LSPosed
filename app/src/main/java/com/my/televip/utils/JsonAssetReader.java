@@ -34,6 +34,7 @@ public class JsonAssetReader {
 
         String cached = rawCache.get(normalized);
         if (cached != null) return cached;
+        if (Utils.modulePath == null) return null;
 
         try (ZipFile zipFile = new ZipFile(Utils.modulePath)) {
             ZipEntry entry = zipFile.getEntry(normalized);
@@ -53,8 +54,37 @@ public class JsonAssetReader {
         }
     }
 
+    public static Map<String, JSONObject> readAllJsonInDir(String dirPath) {
+        Map<String, JSONObject> result = new java.util.LinkedHashMap<>();
+        if (Utils.modulePath == null) return result;
+        String normalizedDir = normalize(dirPath);
+        if (!normalizedDir.endsWith("/")) normalizedDir += "/";
+
+        try (ZipFile zipFile = new ZipFile(Utils.modulePath)) {
+            Enumeration<? extends ZipEntry> entries = zipFile.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (!name.startsWith(normalizedDir) || !name.endsWith(".json")) continue;
+                int slash = name.lastIndexOf('/');
+                if (slash != normalizedDir.length() - 1) continue;
+                String fileName = name.substring(slash + 1);
+                String langCode = fileName.substring(0, fileName.length() - 5);
+                try (InputStream is = zipFile.getInputStream(entry)) {
+                    result.put(langCode, new JSONObject(readFully(is)));
+                } catch (Throwable e) {
+                    Logger.e(e);
+                }
+            }
+        } catch (Throwable e) {
+            Logger.e(e);
+        }
+        return result;
+    }
+
     public static List<String> listFiles(String dirPath, String extension) {
         List<String> result = new ArrayList<>();
+        if (Utils.modulePath == null) return result;
         String normalizedDir = normalize(dirPath);
         if (!normalizedDir.endsWith("/")) normalizedDir += "/";
 

@@ -85,6 +85,7 @@ public final class TelegramIdentity {
         identityLoaded = true;
     }
     public static void configure(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
         LinearLayout view = new LinearLayout(activity);
         view.setOrientation(LinearLayout.VERTICAL);
         EditText id = new EditText(activity), hash = new EditText(activity);

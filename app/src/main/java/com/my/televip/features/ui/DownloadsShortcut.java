@@ -26,7 +26,7 @@ public final class DownloadsShortcut {
                         Obfuscate.getMethodName("DialogsActivity", "updateProxyButton"), boolean.class, boolean.class,
                         new BaseMethodHook() {
                             @Override protected void beforeMethod(MethodHookParam param) throws Throwable {
-                                if (!ConfigManager.alwaysShowDownloads.isEnable()) return;
+                                if (ConfigManager.alwaysShowDownloads == null || !ConfigManager.alwaysShowDownloads.isEnable()) return;
                                 View item = findItem(param.thisObject, itemType, barType);
                                 if (item == null) return; // View not built yet; retry on the next update.
                                 item.setVisibility(View.VISIBLE);

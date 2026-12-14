@@ -13,13 +13,17 @@ public class ApplicationLoaderHook {
     private static volatile Context applicationContext;
 
     public static void setApplicationContext(Context context) {
-        applicationContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        applicationContext = app != null ? app : context;
     }
 
     public static Context getApplicationContext() {
         if (applicationContext == null) {
+            Class<?> loaderClass = ClassLoad.getClass(ClassNames.APPLICATION_LOADER);
+            if (loaderClass == null) return null;
             applicationContext = (Context) XposedHelpers.getStaticObjectField(
-                    ClassLoad.getClass(ClassNames.APPLICATION_LOADER),
+                    loaderClass,
                     Obfuscate.getFieldName("ApplicationLoader", "applicationContext")
             );
         }

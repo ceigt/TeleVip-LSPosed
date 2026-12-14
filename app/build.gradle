@@ -9,8 +9,19 @@ android {
         applicationId "org.televip"
         minSdk 27
         targetSdk 36
-        versionCode 372
-        versionName "26.12.02"
+        versionCode 373
+        versionName "26.12.14"
+
+        def verifiedPlayFile = rootProject.file("tests/compat/verified-play.json")
+        def verifiedPlaySha = ""
+        def verifiedPlayVer = ""
+        if (verifiedPlayFile.exists()) {
+            def verifiedPlayJson = new groovy.json.JsonSlurper().parse(verifiedPlayFile)
+            verifiedPlaySha = (verifiedPlayJson.apk_sha256 ?: "").toString()
+            verifiedPlayVer = (verifiedPlayJson.version_name ?: "").toString()
+        }
+        buildConfigField "String", "VERIFIED_PLAY_SHA256", "\"${verifiedPlaySha}\""
+        buildConfigField "String", "VERIFIED_PLAY_VERSION", "\"${verifiedPlayVer}\""
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -37,8 +48,7 @@ android {
 dependencies {
     implementation(libs.jcal)
     compileOnly("io.github.libxposed:api:102.0.0")
-    implementation(libs.appcompat)
-    implementation(libs.material)
+    implementation(libs.recyclerview)
 }
 abstract class GenerateDexHolder extends DefaultTask {
 
@@ -61,7 +71,7 @@ abstract class GenerateDexHolder extends DefaultTask {
         if (apks.isEmpty()) {
             throw new GradleException("No APK produced by :settingsadapter. Searched: "
                     + apkDirectory.files.join(", ")
-                    + "\nRun ':settingsadapter:assembleDebug' and check its output location.")
+                    + "\nRun ':settingsadapter:assembleRelease' and check its output location.")
         }
         def apk = apks.first()
 
@@ -79,16 +89,12 @@ abstract class GenerateDexHolder extends DefaultTask {
             throw new GradleException("No classes*.dex entry inside ${apk}")
         }
 
-        def hex = new StringBuilder(dexBytes.length * 2)
-        for (byte b : dexBytes) {
-            hex.append(Character.forDigit((b >> 4) & 0xF, 16).toUpperCase())
-            hex.append(Character.forDigit(b & 0xF, 16).toUpperCase())
-        }
+        def encoded = java.util.Base64.getEncoder().encodeToString(dexBytes)
 
         def literals = new StringBuilder()
-        for (int i = 0; i < hex.length(); i += CHUNK) {
+        for (int i = 0; i < encoded.length(); i += CHUNK) {
             literals.append("\n            \"")
-                    .append(hex, i, Math.min(i + CHUNK, hex.length()))
+                    .append(encoded, i, Math.min(i + CHUNK, encoded.length()))
                     .append("\",")
         }
 
@@ -101,29 +107,25 @@ abstract class GenerateDexHolder extends DefaultTask {
 // Source: ${dexName} from ${apk.name} (${dexBytes.length} bytes).
 package ${PACKAGE};
 
-public final class DexHolder {
+import android.util.Base64;
 
-    public static final byte[] DEX_BYTES = decode();
+public final class DexHolder {
 
     private DexHolder() {
     }
 
-    private static byte[] decode() {
+    public static byte[] decode() {
         final String[] parts = {${literals}
         };
         int length = 0;
         for (String part : parts) {
             length += part.length();
         }
-        final byte[] data = new byte[length / 2];
-        int index = 0;
+        final StringBuilder sb = new StringBuilder(length);
         for (String part : parts) {
-            for (int i = 0; i < part.length(); i += 2) {
-                data[index++] = (byte) ((Character.digit(part.charAt(i), 16) << 4)
-                        + Character.digit(part.charAt(i + 1), 16));
-            }
+            sb.append(part);
         }
-        return data;
+        return Base64.decode(sb.toString(), Base64.DEFAULT);
     }
 }
 """
@@ -133,8 +135,8 @@ public final class DexHolder {
 }
 
 def generateDexHolder = tasks.register("generateDexHolder", GenerateDexHolder) {
-    dependsOn(":settingsadapter:assembleDebug")
-    apkDirectory.from(project(":settingsadapter").layout.buildDirectory.dir("outputs/apk/debug"))
+    dependsOn(":settingsadapter:assembleRelease")
+    apkDirectory.from(project(":settingsadapter").layout.buildDirectory.dir("outputs/apk/release"))
 }
 
 // Registered through the variant API so a clean build knows the generated directory.

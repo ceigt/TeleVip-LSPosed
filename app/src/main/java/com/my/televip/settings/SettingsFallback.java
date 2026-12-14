@@ -67,16 +67,37 @@ public final class SettingsFallback {
                 TextView warning = new TextView(ui);
                 warning.setText(com.my.televip.diagnostics.PrivacyStatus.warning());
                 warning.setTextColor(dark ? 0xffffb4ab : 0xffba1a1a);
-                warning.setPadding(0, pad, 0, pad);
+                warning.setPadding(pad, pad / 2, pad, pad / 2);
                 outer.addView(warning);
             }
+            if (com.my.televip.features.messages.LocalData.lastIssue != null) {
+                TextView issue = new TextView(ui);
+                issue.setText(Translator.get(com.my.televip.features.messages.LocalData.lastIssue));
+                issue.setTextColor(dark ? 0xffffb4ab : 0xffba1a1a);
+                issue.setPadding(pad, pad / 2, pad, pad / 2);
+                outer.addView(issue);
+            }
+            final int[] lastCategory = {-1};
+            final String[] lastQuery = {null};
             Runnable render = () -> {
+                int selectedCategory = category.getSelectedItemPosition();
+                String query = search.getText().toString();
+                if (selectedCategory == lastCategory[0] && query.equals(lastQuery[0])) return;
+                lastCategory[0] = selectedCategory;
+                lastQuery[0] = query;
                 list.removeAllViews();
                 int section = 0;
                 for (ConfigItem item : ConfigManager.getItems()) {
                     if (item.getType() == ConfigItem.HEADER) section++;
-                    if (category.getSelectedItemPosition() != 0 && category.getSelectedItemPosition() != section) continue;
-                    addFiltered(activity, list, item, 0, dark, search.getText().toString(), sections.get(section));
+                    if (selectedCategory != 0 && selectedCategory != section) continue;
+                    String sectionName = section < sections.size() ? sections.get(section) : "";
+                    addFiltered(activity, list, item, 0, dark, query, sectionName);
+                }
+                if (list.getChildCount() == 0 && !query.trim().isEmpty()) {
+                    TextView empty = new TextView(ui);
+                    empty.setText(Translator.get("NoMatchingSettings"));
+                    empty.setPaddingRelative(0, pad, 0, pad);
+                    list.addView(empty);
                 }
             };
             search.addTextChangedListener(new TextWatcher() {
@@ -96,7 +117,7 @@ public final class SettingsFallback {
                     .show();
         } catch (Throwable t) {
             Logger.e(t);
-            Toast.makeText(activity, "TeleVip settings could not open", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, Translator.get("SettingsOpenFailed"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -110,22 +131,24 @@ public final class SettingsFallback {
         if (item == null) return;
         if (item.getType() == ConfigItem.EXPANDABLE_SWITCH) {
             boolean visible=false;
+            String groupTitle = Translator.get(item.getKey());
             for(ConfigItem child:item.getChildren())
-                if(SettingsSearch.matches(query,Translator.get(child.getKey()),description(child),section,Translator.get(item.getKey())))visible=true;
+                if(SettingsSearch.matches(query,Translator.get(child.getKey()),description(child),section,groupTitle)) { visible=true; break; }
             if(!visible)return;
-            addLabel(activity,list,Translator.get(item.getKey()),indent);
+            addLabel(activity,list,groupTitle,indent,dark);
             for (ConfigItem child : item.getChildren())
-                addFiltered(activity,list,child,indent+1,dark,query,section+" "+Translator.get(item.getKey()));
+                addFiltered(activity,list,child,indent+1,dark,query,section+" "+groupTitle);
             return;
         }
         if (!query.trim().isEmpty() && (item.getType() == ConfigItem.HEADER || item.getType() == ConfigItem.DIVIDER)) return;
-        if (!SettingsSearch.matches(query, item.getKey()==null?"":Translator.get(item.getKey()), description(item), section)) return;
+        String desc = description(item);
+        if (!SettingsSearch.matches(query, item.getKey()==null?"":Translator.get(item.getKey()), desc, section)) return;
         addItem(activity,list,item,indent,dark);
-        if (!description(item).isEmpty()) {
+        if (!desc.isEmpty()) {
             TextView help = new TextView(list.getContext());
-            help.setText(description(item));
+            help.setText(desc);
             help.setTextSize(12);
-            help.setPadding(dp(activity,indent*12),0,0,dp(activity,8));
+            help.setPaddingRelative(dp(activity,indent*12),0,0,dp(activity,8));
             list.addView(help);
         }
     }
@@ -134,11 +157,11 @@ public final class SettingsFallback {
         if (item == null) return;
         int type = item.getType();
         if (type == ConfigItem.EXPANDABLE_SWITCH) {
-            addLabel(activity, list, Translator.get(item.getKey()), indent);
+            addLabel(activity, list, Translator.get(item.getKey()), indent, dark);
             List<ConfigItem> children = item.getChildren();
             if (children != null) for (ConfigItem child : children) addItem(activity, list, child, indent + 1, dark);
         } else if (type == ConfigItem.HEADER) {
-            addLabel(activity, list, Translator.get(item.getKey()), 0);
+            addLabel(activity, list, Translator.get(item.getKey()), 0, dark);
         } else if (type == ConfigItem.SWITCH) {
             Android16Switch toggle = new Android16Switch(list.getContext(), dark);
             toggle.setText(Translator.get(item.getKey()));
@@ -151,7 +174,7 @@ public final class SettingsFallback {
                     try { item.run(); } catch (Throwable t) { Logger.e(t); }
                 }
                 if (item.isRestartRequired())
-                    Toast.makeText(activity, "Restart Telegram to apply", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(activity, Translator.get("RestartToast"), Toast.LENGTH_SHORT).show();
             });
             list.addView(toggle);
         } else if (type == ConfigItem.TEXT) {
@@ -169,7 +192,7 @@ public final class SettingsFallback {
         } else if (type == ConfigItem.INFO) {
             TextView info = new TextView(list.getContext());
             info.setText(Translator.get(item.getKey()));
-            info.setPadding(dp(activity, indent * 12), dp(activity, 8), 0, dp(activity, 8));
+            info.setPaddingRelative(dp(activity, indent * 12), dp(activity, 8), 0, dp(activity, 8));
             list.addView(info);
         } else if (type == ConfigItem.DIVIDER) {
             View divider = new View(list.getContext());
@@ -185,13 +208,14 @@ public final class SettingsFallback {
             else if ("ArchivedMessages".equals(item.getKey())) com.my.televip.features.messages.ArchiveUi.show(activity);
             else if ("ExportArchive".equals(item.getKey())) com.my.televip.features.messages.ArchiveUi.chooseExport(activity);
             else if ("ImportArchive".equals(item.getKey())) com.my.televip.features.messages.ArchiveUi.chooseImport(activity);
+            else if ("EditHistoryTools".equals(item.getKey())) com.my.televip.features.messages.SaveEditsHistory.manageHistory(activity);
             else if (Keys.Calendar.equals(item.getKey())) {
                 String[] choices = {Translator.get(Keys.Gregorian), Translator.get(Keys.Hijri), Translator.get(Keys.Persian)};
                 new AlertDialog.Builder(action.getContext())
                         .setTitle(Translator.get(Keys.Calendar))
                         .setSingleChoiceItems(choices, item.getCustomCalendar(), (dialog, which) -> {
                             item.setCustomCalendar(which);
-                            item.run();
+                            try { item.run(); } catch (Throwable t) { Logger.e(t); }
                             action.setText(Translator.get(Keys.Calendar) + ": " + choices[which]);
                             dialog.dismiss();
                         }).show();
@@ -208,16 +232,16 @@ public final class SettingsFallback {
             }
         } catch (Throwable t) {
             Logger.e(t);
-            Toast.makeText(activity, "TeleVip action failed", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, Translator.get("SettingsActionFailed"), Toast.LENGTH_SHORT).show();
         }
     }
 
-    private static void addLabel(Activity activity, LinearLayout list, String label, int indent) {
+    private static void addLabel(Activity activity, LinearLayout list, String label, int indent, boolean dark) {
         TextView heading = new TextView(list.getContext());
         heading.setText(label);
         heading.setTextSize(16);
-        heading.setTextColor(isDark(activity) ? 0xffaccaf0 : 0xff204f75);
-        heading.setPadding(dp(activity, indent * 12), dp(activity, 14), 0, dp(activity, 4));
+        heading.setTextColor(dark ? 0xffaccaf0 : 0xff204f75);
+        heading.setPaddingRelative(dp(activity, indent * 12), dp(activity, 14), 0, dp(activity, 4));
         list.addView(heading);
     }
 

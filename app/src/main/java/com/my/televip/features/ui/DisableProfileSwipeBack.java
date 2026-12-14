@@ -24,7 +24,7 @@ public class DisableProfileSwipeBack {
                     HMethod.hookMethod(ClassLoad.getClass(ClassNames.PROFILE_ACTIVITY), Obfuscate.getMethodName("ProfileActivity", "isSwipeBackEnabled"), ArgsResolver.merge("isSwipeBackEnabled", new Class[]{MotionEvent.class}, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.disableProfileSwipeBack.isEnable()) {
+                            if (ConfigManager.disableProfileSwipeBack != null && ConfigManager.disableProfileSwipeBack.isEnable()) {
                                 param.setResult(false);
                             }
                         }

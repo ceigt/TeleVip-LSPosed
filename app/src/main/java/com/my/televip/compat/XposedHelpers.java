@@ -32,14 +32,32 @@ public final class XposedHelpers {
 
     public static Object getObjectField(Object object, String name) { return get(object, object.getClass(), name); }
     public static Object getStaticObjectField(Class<?> type, String name) { return get(null, type, name); }
-    public static int getIntField(Object object, String name) { return (int) getObjectField(object, name); }
-    public static int getStaticIntField(Class<?> type, String name) { return (int) getStaticObjectField(type, name); }
-    public static long getLongField(Object object, String name) { return (long) getObjectField(object, name); }
-    public static boolean getStaticBooleanField(Class<?> type, String name) { return (boolean) getStaticObjectField(type, name); }
+    public static int getIntField(Object object, String name) {
+        try { return field(object.getClass(), name).getInt(object); }
+        catch (IllegalAccessException error) { throw new IllegalStateException(error); }
+    }
+    public static int getStaticIntField(Class<?> type, String name) {
+        try { return field(type, name).getInt(null); }
+        catch (IllegalAccessException error) { throw new IllegalStateException(error); }
+    }
+    public static long getLongField(Object object, String name) {
+        try { return field(object.getClass(), name).getLong(object); }
+        catch (IllegalAccessException error) { throw new IllegalStateException(error); }
+    }
+    public static boolean getStaticBooleanField(Class<?> type, String name) {
+        try { return field(type, name).getBoolean(null); }
+        catch (IllegalAccessException error) { throw new IllegalStateException(error); }
+    }
     public static void setObjectField(Object object, String name, Object value) { set(object, object.getClass(), name, value); }
     public static void setStaticObjectField(Class<?> type, String name, Object value) { set(null, type, name, value); }
-    public static void setIntField(Object object, String name, int value) { setObjectField(object, name, value); }
-    public static void setBooleanField(Object object, String name, boolean value) { setObjectField(object, name, value); }
+    public static void setIntField(Object object, String name, int value) {
+        try { field(object.getClass(), name).setInt(object, value); }
+        catch (IllegalAccessException error) { throw new IllegalStateException(error); }
+    }
+    public static void setBooleanField(Object object, String name, boolean value) {
+        try { field(object.getClass(), name).setBoolean(object, value); }
+        catch (IllegalAccessException error) { throw new IllegalStateException(error); }
+    }
 
     private static Method method(Class<?> type, String name, Object[] args, boolean staticOnly) {
         return ReflectionLookup.method(type, name, args, staticOnly);
@@ -75,8 +93,7 @@ public final class XposedHelpers {
         try {
             Method method = ReflectionLookup.exactMethod(type, name, signature);
             method.setAccessible(true);
-            XposedBridge.hookMethod(method, hook);
-            HookHealth.resolved();
+            if (XposedBridge.hookMethod(method, hook)) HookHealth.resolved();
         } catch (NoSuchMethodException error) {
             HookHealth.missingMember(type.getName() + "#" + name + Arrays.toString(signature));
             throw new IllegalArgumentException(type.getName() + "#" + name + Arrays.toString(signature), error);
@@ -85,11 +102,14 @@ public final class XposedHelpers {
 
     public static void findAndHookConstructor(Class<?> type, Object... args) {
         XC_MethodHook hook = (XC_MethodHook) args[args.length - 1];
+        Class<?>[] signature = signature(args);
         try {
-            Constructor<?> constructor = type.getDeclaredConstructor(signature(args));
+            Constructor<?> constructor = type.getDeclaredConstructor(signature);
             constructor.setAccessible(true);
-            XposedBridge.hookMethod(constructor, hook);
+            if (XposedBridge.hookMethod(constructor, hook)) HookHealth.resolved();
         } catch (NoSuchMethodException error) {
+            HookHealth.missingMember(type.getName() + "#<init>" + Arrays.toString(signature));
+            com.my.televip.hooks.HookInstallation.failure();
             throw new IllegalArgumentException("Constructor not found: " + type.getName(), error);
         }
     }

@@ -37,6 +37,11 @@ public final class ArchiveTransfers {
         synchronized(ArchiveTransfers.class){cancel=new ArrayList<>(jobs);}
         for(Job job:cancel)if(account==0||job.account==account)job.cancel();
     }
+    public static void cancelExcept(long keepAccount){
+        List<Job> cancel;
+        synchronized(ArchiveTransfers.class){cancel=new ArrayList<>(jobs);}
+        for(Job job:cancel)if(keepAccount==0||job.account!=keepAccount)job.cancel();
+    }
     public static final class Job implements Closeable {
         public final long account;
         public final CancellationSignal signal=new CancellationSignal();
@@ -69,7 +74,18 @@ public final class ArchiveTransfers {
             else new Thread(signal::cancel,"TeleVip - Cancel document open").start();
         }
         @Override public void close(){
-            cancel();synchronized(ArchiveTransfers.class){jobs.remove(this);}
+            boolean hadStreams;
+            synchronized(this){
+                hadStreams=!streams.isEmpty();
+            }
+            if(hadStreams){
+                cancel();
+            }else if(cancelled.compareAndSet(false,true)){
+                synchronized(this){
+                    try{erase(file);}catch(IOException error){LocalData.issue(error);}
+                }
+            }
+            synchronized(ArchiveTransfers.class){jobs.remove(this);}
             synchronized(this){Arrays.fill(key,(byte)0);}
         }
     }

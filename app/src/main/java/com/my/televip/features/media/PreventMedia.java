@@ -27,14 +27,14 @@ public class PreventMedia {
                             Obfuscate.getMethodName("ChatActivity", "sendSecretMessageRead"), false,
                             ClassLoad.getClass(ClassNames.MESSAGE_OBJECT), boolean.class), new BaseMethodHook() {
                         @Override protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.preventMedia.isEnable()) param.setResult(null);
+                            if (ConfigManager.preventMedia != null && ConfigManager.preventMedia.isEnable()) param.setResult(null);
                         }
                     });
                     HMethod.hookMethod(MediaHookSelector.find(ClassLoad.getClass(ClassNames.CHAT_ACTIVITY),
                             Obfuscate.getMethodName("ChatActivity", "sendSecretMediaDelete"), true,
                             ClassLoad.getClass(ClassNames.MESSAGE_OBJECT)), new BaseMethodHook() {
                         @Override protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.preventMedia.isEnable()) param.setResult(null);
+                            if (ConfigManager.preventMedia != null && ConfigManager.preventMedia.isEnable()) param.setResult(null);
                         }
                     });
                 }
@@ -44,7 +44,7 @@ public class PreventMedia {
                     HMethod.hookMethod(ClassLoad.getClass(ClassNames.SECRET_MEDIA_VIEWER), Obfuscate.getMethodName("SecretMediaViewer", "closePhoto"), ArgsResolver.merge("closePhoto", new Class[]{boolean.class, boolean.class}, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.preventMedia.isEnable()) {
+                            if (ConfigManager.preventMedia != null && ConfigManager.preventMedia.isEnable()) {
                                 Object thisObject = param.thisObject;
                                 XposedHelpers.setObjectField(thisObject, Obfuscate.getFieldName("SecretMediaViewer", "onClose"), null);
                             }

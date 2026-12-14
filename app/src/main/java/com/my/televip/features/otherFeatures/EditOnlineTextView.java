@@ -42,12 +42,17 @@ public class EditOnlineTextView {
         IdLabel(String id, boolean own, int dc) { this.id = id; this.own = own; this.dc = dc; }
     }
     private static final Map<View, IdLabel> labels = Collections.synchronizedMap(new WeakHashMap<>());
-    private static final ThreadLocal<java.util.ArrayDeque<Integer>> drawing = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+    private static final ThreadLocal<java.util.ArrayDeque<Integer>> drawing = new ThreadLocal<>();
+    private static volatile java.lang.reflect.Method cachedGetPaint;
 
     public static synchronized void init() {
         if (isEnable) return;
         try (HookInstallation attempt = HookInstallation.begin()) {
             Class<?> textView = ClassLoad.getClass("org.telegram.ui.ActionBar.SimpleTextView");
+            try {
+                cachedGetPaint = com.my.televip.compat.ReflectionLookup.exactMethod(
+                        textView, Obfuscate.getMethodName("SimpleTextView", "getPaint"));
+            } catch (Throwable ignored) {}
             BaseMethodHook textHook = new BaseMethodHook() {
                         @Override protected void beforeMethod(MethodHookParam param) {
                             CharSequence text = scope.status(param.thisObject, (CharSequence) param.args[0]);
@@ -61,44 +66,60 @@ public class EditOnlineTextView {
             boolean modern = RuntimeMappings.active().resolveField("ProfileActivity", "statusTextView") != null;
             BaseMethodHook drawingHook = new BaseMethodHook() {
                 @Override protected void beforeMethod(MethodHookParam param) {
+                    if (labels.isEmpty()) return;
                     View view = (View) param.thisObject;
                     IdLabel label = labels.get(view);
-                    int state = label != null && (ConfigManager.isUserIdShown(label.own) || com.my.televip.features.telegram.ProfileIdentity.enabled()) ? (view.isClickable() ? 1 : 0) : -1;
-                    drawing.get().push(state);
+                    if (label == null) return;
+                    int state = (ConfigManager.isUserIdShown(label.own) || com.my.televip.features.telegram.ProfileIdentity.enabled()) ? (view.isClickable() ? 1 : 0) : -1;
+                    if (state != 1) return;
+                    java.util.ArrayDeque<Integer> stack = drawing.get();
+                    if (stack == null) { stack = new java.util.ArrayDeque<>(2); drawing.set(stack); }
+                    stack.push(1);
                     // This host draws a permanent pill whenever isClickable() is true, not just when pressed.
-                    if (state == 1) view.setClickable(false);
+                    view.setClickable(false);
                 }
                 @Override protected void afterMethod(MethodHookParam param) {
                     java.util.ArrayDeque<Integer> stack = drawing.get();
-                    try { if (!stack.isEmpty() && stack.pop() == 1) ((View) param.thisObject).setClickable(true); }
+                    if (stack == null || stack.isEmpty()) return;
+                    try { if (stack.pop() == 1) ((View) param.thisObject).setClickable(true); }
                     finally { if (stack.isEmpty()) drawing.remove(); }
                 }
             };
             if (modern) {
-                HMethod.hookMethod(textView, "onDraw", Canvas.class, drawingHook);
                 // ProfileStatusTextView paints its clickable pill before delegating to SimpleTextView.
                 HMethod.hookMethod(ClassLoad.getClass("org.telegram.ui.Components.ProfileStatusTextView"),
                         "onDraw", Canvas.class, drawingHook);
+                HMethod.hookMethod(ClassLoad.getClass("org.telegram.ui.Components.ProfileStatusTextView"),
+                        Obfuscate.getMethodName("ProfileStatusTextView", "setText"), CharSequence.class, boolean.class, textHook);
             }
-            if (modern) HMethod.hookMethod(ClassLoad.getClass("org.telegram.ui.Components.ProfileStatusTextView"),
-                    Obfuscate.getMethodName("ProfileStatusTextView", "setText"), CharSequence.class, boolean.class, textHook);
             HMethod.hookMethod(textView, Obfuscate.getMethodName("SimpleTextView", "getExactWidth"), new BaseMethodHook() {
-                @Override protected void afterMethod(MethodHookParam param) {
+                @Override protected void afterMethod(MethodHookParam param) throws Throwable {
+                    if (labels.isEmpty()) return;
                     IdLabel label = labels.get(param.thisObject);
                     if (label == null || !(ConfigManager.isUserIdShown(label.own) || com.my.televip.features.telegram.ProfileIdentity.enabled()) || !(param.getResult() instanceof Float)) return;
                     CharSequence text = new SimpleTextView(param.thisObject).getText();
                     if (!ProfileStatusLine.hasId(text, label.id)) return;
-                    Paint paint = (Paint) XposedHelpers.callMethod(param.thisObject, Obfuscate.getMethodName("SimpleTextView", "getPaint"));
+                    Paint paint = cachedGetPaint != null
+                            ? (Paint) cachedGetPaint.invoke(param.thisObject)
+                            : (Paint) XposedHelpers.callMethod(param.thisObject, Obfuscate.getMethodName("SimpleTextView", "getPaint"));
                     String value = text.toString();
                     float widest = 0;
-                    for (String line : value.split("\n")) widest = Math.max(widest, paint.measureText(line));
+                    int pos = 0;
+                    int len = value.length();
+                    while (pos <= len) {
+                        int nl = value.indexOf('\n', pos);
+                        int end = nl < 0 ? len : nl;
+                        widest = Math.max(widest, paint.measureText(value, pos, end));
+                        if (nl < 0) break;
+                        pos = nl + 1;
+                    }
                     // Keep drawable widths and spacing; replace only the host's single-line text measure.
                     param.setResult(Math.max(0f, (Float) param.getResult() - paint.measureText(value) + widest));
                 }
             });
             HMethod.hookMethod(ClassLoad.getClass(ClassNames.PROFILE_ACTIVITY),
                     Obfuscate.getMethodName("ProfileActivity", modern ? "updateStatusText" : "updateProfileData"),
-                    ArgsResolver.merge("updateProfileData", modern ? new Class<?>[0] : new Class[]{boolean.class}, new BaseMethodHook() {
+                    ArgsResolver.merge(modern ? "updateStatusText" : "updateProfileData", modern ? new Class<?>[0] : new Class[]{boolean.class}, new BaseMethodHook() {
                         @Override protected void beforeMethod(MethodHookParam param) throws Throwable {
                             Object status = null, copy = null, idView = null;
                             String id = null, offline = null;
@@ -119,8 +140,10 @@ public class EditOnlineTextView {
                                             overlay == null ? null : new SimpleTextView(overlay).getText(), shown(lines[1]), shown(overlay));
                                     idView = lines[index]; id = String.valueOf(value);
                                 }
-                                for (Object line : lines) if (line instanceof View && line != idView && labels.remove(line) != null)
+                                for (Object line : lines) if (line instanceof View && line != idView && labels.remove(line) != null) {
                                     ((View) line).setOnClickListener(null);
+                                    ((View) line).setOnLongClickListener(null);
+                                }
                                 if (idView instanceof View) {
                                     int dc = com.my.televip.features.telegram.ProfileIdentity.enabled()
                                             ? com.my.televip.features.telegram.ProfileIdentity.dc(param.thisObject) : 0;
@@ -160,8 +183,9 @@ public class EditOnlineTextView {
                                 line.getSimpleTextView().setOnClickListener(v -> {
                                     Context activity = Utils.getCurrentActivity();
                                     if (activity == null) return;
-                                    ((ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE))
-                                            .setPrimaryClip(ClipData.newPlainText("clipboard", id));
+                                    ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                                    if (clipboard == null) return;
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("clipboard", id));
                                     Toast.makeText(activity, Translator.get(Keys.Copied, id), Toast.LENGTH_SHORT).show();
                                 });
                             } finally { scope.exit(param); }

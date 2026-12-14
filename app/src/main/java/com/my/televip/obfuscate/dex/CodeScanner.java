@@ -216,6 +216,8 @@ public final class CodeScanner {
                     if (value != null) {
                         statics.put(field, value);
                         sink.staticWrite(field, value);
+                    } else {
+                        statics.remove(field);
                     }
                     break;
                 }
@@ -263,7 +265,8 @@ public final class CodeScanner {
                 || (op >= 0xb0 && op <= 0xd7)) return a4;
         if (op == 0x05 || op == 0x08 || (op >= 0x0a && op <= 0x0d) || (op >= 0x16 && op <= 0x1c)
                 || op == 0x1f || op == 0x22 || (op >= 0x2d && op <= 0x31) || (op >= 0x44 && op <= 0x4a)
-                || (op >= 0x60 && op <= 0x66) || (op >= 0x90 && op <= 0xaf) || (op >= 0xd8 && op <= 0xe2)) return a;
+                || (op >= 0x60 && op <= 0x66) || (op >= 0x90 && op <= 0xaf) || (op >= 0xd8 && op <= 0xe2)
+                || op == 0xfe || op == 0xff) return a;
         return -1;
     }
 

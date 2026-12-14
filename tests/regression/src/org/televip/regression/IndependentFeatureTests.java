@@ -118,6 +118,13 @@ final class IndependentFeatureTests {
                 LocalData.lastIssue = previousIssue;
             }
             check(full.records(101).size()==15,"full archive silently evicted data");
+            check(full.isAtCapacity(),"capacity flag not set after byte budget overflow");
+            LocalStateStore.Usage usage=full.usage(101);
+            check(usage.accountEntries==15&&usage.totalEntries==15,"archive usage count wrong");
+            check(full.topDialogs(101,5).size()==1&&full.topDialogs(101,5).get(0).dialog==-99,"topDialogs missing");
+            check(full.clearArchiveDialog(101,-99)==15&&!full.isAtCapacity(),"dialog cleanup failed");
+            check(LocalData.isEncryptedDialog(0x4000000000000001L)&&LocalData.isEncryptedDialog(1L<<32)
+                    &&!LocalData.isEncryptedDialog(-100L)&&!LocalData.isEncryptedDialog(123L),"secret dialog mask wrong");
             rejects(()->full.save(new LocalStateStore.Record(101,-99,17,100,1000,"x",new byte[LocalStateStore.MAX_PAYLOAD+1])),"oversized payload accepted");
         }finally{full.close();context.deleteDatabase(new File(dir,"full.db").toString());}
         // Exercise the production capture with an isolated host row; never touches the user's host.

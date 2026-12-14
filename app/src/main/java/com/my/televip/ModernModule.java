@@ -8,8 +8,9 @@ import io.github.libxposed.api.XposedModule;
 public final class ModernModule extends XposedModule {
     @Override
     public void onPackageReady(PackageReadyParam param) {
+        if (!param.isFirstPackage()) return;
         XposedBridge.setModule(this);
         Utils.modulePath = getModuleApplicationInfo().sourceDir;
-        new MainHook().handleLoadPackage(param.getPackageName(), param.getClassLoader());
+        new MainHook().handleLoadPackage(param.getPackageName(), param.getClassLoader(), param.getApplicationInfo());
     }
 }

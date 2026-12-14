@@ -33,14 +33,15 @@ public class SecretMediaViewer {
                     @Override
                     protected void beforeMethod(MethodHookParam param) {
                         boolean secretMediaSave = ConfigManager.secretMediaSave != null && ConfigManager.secretMediaSave.isEnable();
-                        if (ConfigManager.preventMedia.isEnable() && !secretMediaSave) {
+                        boolean preventMedia = ConfigManager.preventMedia != null && ConfigManager.preventMedia.isEnable();
+                        if (preventMedia && !secretMediaSave) {
                             param.args[2] = null;
                             param.args[3] = null;
 
                             MessageObject messageObject = new MessageObject(param.args[0]);
                             if (messageObject.getMessageObject() != null) {
                                 TLRPC.Message messageOwner = messageObject.getMessageOwner();
-                                if (messageOwner.get_Message() != null) {
+                                if (messageOwner != null && messageOwner.get_Message() != null) {
                                     scope.enter(param, messageObject.getMessageObject(), messageOwner::getTtl, messageOwner::setTtl);
                                 }
                             }
@@ -54,8 +55,9 @@ public class SecretMediaViewer {
                             if (object != null && object.getImageReceiver().imageReceiver != null) {
                                 FileLoader fileLoader = FileLoader.getInstance(UserConfig.getSelectedAccount());
                                 File image = fileLoader.getLocalFile(object.getImageReceiver().getImageLocation());
-                                if (image != null) {
-                                    SecretMediaSave.rememberPath(messageObject.getMessageOwner().get_Message(), image);
+                                TLRPC.Message owner = messageObject.getMessageOwner();
+                                if (image != null && owner != null && owner.get_Message() != null) {
+                                    SecretMediaSave.rememberPath(owner.get_Message(), image);
                                 }
                                 PhotoViewer.getInstance().openPhoto(messageObject, messageObject.getDialogId(), 0L, 0L, provider, false);
                                 param.setResult(null);

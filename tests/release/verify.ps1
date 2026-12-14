@@ -7,6 +7,7 @@ param(
     [string]$ExpectedVersionName
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $env:JAVA_HOME = $JavaHome
 $buildTools = Join-Path $Sdk 'build-tools/36.0.0'
 $windowsTools = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT

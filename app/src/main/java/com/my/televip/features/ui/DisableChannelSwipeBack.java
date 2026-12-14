@@ -23,7 +23,8 @@ public class DisableChannelSwipeBack {
                     HMethod.hookMethod(ClassLoad.getClass(ClassNames.CHAT_ACTIVITY), Obfuscate.getMethodName("ChatActivity", "isSwipeBackEnabled"), ArgsResolver.merge("isSwipeBackEnabled", new Class[]{MotionEvent.class}, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.disableChannelSwipeBack.isEnable()
+                            if (ConfigManager.disableChannelSwipeBack != null
+                                    && ConfigManager.disableChannelSwipeBack.isEnable()
                                     && new ChatActivity(param.thisObject).isBroadcastChannel()) {
                                 param.setResult(false);
                             }

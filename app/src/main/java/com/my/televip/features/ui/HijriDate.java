@@ -17,13 +17,25 @@ import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 public class HijriDate {
 
     public static volatile boolean isEnable = false;
 
+    private static final Pattern NUMERIC_DATE_PATTERN = Pattern.compile("\\d{1,4}[./]\\d{1,2}[./]\\d{1,4}");
+    private static final Pattern HAS_TIME_PATTERN = Pattern.compile(".*\\d{1,2}:\\d{2}.*");
+    private static final Pattern STRIP_TIME_PATTERN = Pattern.compile("\\p{L}*\\s*\\d{1,2}:\\d{2}(:\\d{2})?\\s*\\p{L}*");
+    private static final Pattern HAS_YEAR_PATTERN = Pattern.compile(".*\\b\\d{4}\\b.*");
+    private static final Pattern HAS_DAY_PATTERN = Pattern.compile(".*\\b\\d{1,2}\\b.*");
+    private static final Pattern HAS_MONTH_TEXT_PATTERN = Pattern.compile(".*\\p{L}{2,}.*");
+
+    private static boolean enabled() {
+        return ConfigManager.customCalendar != null && ConfigManager.customCalendar.getCustomCalendar() != 0;
+    }
+
     public static synchronized void init() {
-        if (ConfigManager.customCalendar.getCustomCalendar() == 0) return;
+        if (!enabled()) return;
         try (HookInstallation attempt = HookInstallation.begin()) {
             if (!isEnable) {
                 HMethod.hookMethod(
@@ -32,7 +44,7 @@ public class HijriDate {
                         ArgsResolver.merge("formatYearMont", new Class[]{long.class, boolean.class}, new BaseMethodHook() {
                             @Override
                             protected void afterMethod(MethodHookParam param) {
-                                if (ConfigManager.customCalendar.getCustomCalendar() == 0) {
+                                if (!enabled()) {
                                     return;
                                 }
                                 long date = (long) param.args[0];
@@ -52,7 +64,7 @@ public class HijriDate {
                         ArgsResolver.merge("format", new Class[]{long.class}, new BaseMethodHook() {
                             @Override
                             protected void afterMethod(MethodHookParam param) {
-                                if (ConfigManager.customCalendar.getCustomCalendar() == 0) {
+                                if (!enabled()) {
                                     return;
                                 }
                                 String org = (String) param.getResult();
@@ -73,7 +85,7 @@ public class HijriDate {
                         ArgsResolver.merge("format", new Class[]{Calendar.class}, new BaseMethodHook() {
                             @Override
                             protected void afterMethod(MethodHookParam param) {
-                                if (ConfigManager.customCalendar.getCustomCalendar() == 0) {
+                                if (!enabled()) {
                                     return;
                                 }
                                 String org = (String) param.getResult();
@@ -91,7 +103,7 @@ public class HijriDate {
                         ArgsResolver.merge("format", new Class[]{Date.class}, new BaseMethodHook() {
                             @Override
                             protected void afterMethod(MethodHookParam param) {
-                                if (ConfigManager.customCalendar.getCustomCalendar() == 0) {
+                                if (!enabled()) {
                                     return;
                                 }
                                 String org = (String) param.getResult();
@@ -211,19 +223,17 @@ public class HijriDate {
 
         String v = value.trim();
 
-        if (v.matches("\\d{1,4}[./]\\d{1,2}[./]\\d{1,4}")) {
+        if (NUMERIC_DATE_PATTERN.matcher(v).matches()) {
             return DateFormatType.NUMERIC_DATE;
         }
 
-        boolean hasTime = v.matches(".*\\d{1,2}:\\d{2}.*");
+        boolean hasTime = HAS_TIME_PATTERN.matcher(v).matches();
 
-        String withoutTime = v.replaceAll(
-                "\\p{L}*\\s*\\d{1,2}:\\d{2}(:\\d{2})?\\s*\\p{L}*", ""
-        ).trim();
+        String withoutTime = STRIP_TIME_PATTERN.matcher(v).replaceAll("").trim();
 
-        boolean hasYear = withoutTime.matches(".*\\b\\d{4}\\b.*");
-        boolean hasDay = withoutTime.matches(".*\\b\\d{1,2}\\b.*");
-        boolean hasMonthText = withoutTime.matches(".*\\p{L}{2,}.*");
+        boolean hasYear = HAS_YEAR_PATTERN.matcher(withoutTime).matches();
+        boolean hasDay = HAS_DAY_PATTERN.matcher(withoutTime).matches();
+        boolean hasMonthText = HAS_MONTH_TEXT_PATTERN.matcher(withoutTime).matches();
 
         if (hasTime && !hasDay && !hasMonthText) {
             return DateFormatType.TIME_ONLY;

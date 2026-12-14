@@ -25,7 +25,12 @@ import com.my.televip.compat.XposedHelpers;
 public class MessageTimeModifier {
 
     public static volatile boolean loaded;
-    private static final ThreadLocal<java.util.ArrayDeque<Integer>> widths = ThreadLocal.withInitial(java.util.ArrayDeque::new);
+    private static final ThreadLocal<java.util.ArrayDeque<Integer>> widths = new ThreadLocal<>();
+
+    private static boolean anyEnabled() {
+        return (ConfigManager.showMessageId != null && ConfigManager.showMessageId.isEnable())
+                || (ConfigManager.showDeletedMessages != null && ConfigManager.showDeletedMessages.isEnable());
+    }
 
     public static synchronized void init() {
 
@@ -33,37 +38,47 @@ public class MessageTimeModifier {
             return;
 
         try {
+            Class<?> pollMedia = ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_messageMediaPoll");
+            String availableTimeField = com.my.televip.obfuscate.RuntimeMappings.active().resolveField("ChatMessageCell", "availableTimeWidth");
+            String bgWidthField = Obfuscate.getFieldName("ChatMessageCell", "backgroundWidth");
+            String mediaField = Obfuscate.getFieldName("TLRPC$Message", "media");
             loaded = HMethod.hookMethod(
                     ClassLoad.getClass(ClassNames.CHAT_MESSAGE_CELL),
                     Obfuscate.getMethodName("ChatMessageCell", "measureTime"),
                     ArgsResolver.merge("measureTime", new Class[]{ClassLoad.getClass(ClassNames.MESSAGE_OBJECT)},
                             new BaseMethodHook() {
                                 @Override protected void beforeMethod(MethodHookParam param) {
-                                    java.util.ArrayDeque<Integer> stack=widths.get();stack.push(Integer.MIN_VALUE);
-                                    String field=com.my.televip.obfuscate.RuntimeMappings.active().resolveField("ChatMessageCell","availableTimeWidth");
-                                    if(field==null)return;
+                                    if (!anyEnabled() || availableTimeField == null) return;
+                                    java.util.ArrayDeque<Integer> stack = widths.get();
+                                    if (stack == null) { stack = new java.util.ArrayDeque<>(2); widths.set(stack); }
+                                    stack.push(Integer.MIN_VALUE);
                                     try {
-                                        int previous=XposedHelpers.getIntField(param.thisObject,field);stack.pop();stack.push(previous);
-                                        MessageObject wrapper=new MessageObject(param.args[0]);TLRPC.Message message=wrapper.getMessageOwner();
-                                        String prefix=prefix(message);
-                                        Object media=XposedHelpers.getObjectField(message.get_Message(),Obfuscate.getFieldName("TLRPC$Message","media"));
-                                        boolean poll=media!=null&&ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_messageMediaPoll").isInstance(media);
-                                        float density=((android.view.View)param.thisObject).getResources().getDisplayMetrics().density;
-                                        int available=previous>0?previous:poll?XposedHelpers.getIntField(param.thisObject,Obfuscate.getFieldName("ChatMessageCell","backgroundWidth"))-(int)Math.ceil(31*density):0;
-                                        TextPaint paint=Theme.getTextPaint();
-                                        if(available>0&&paint!=null)XposedHelpers.setIntField(param.thisObject,field,Math.max(1,available-(prefix==null?0:(int)Math.ceil(paint.measureText(prefix+" ")))));
-                                    }catch(Throwable error){Logger.e(error);}
+                                        int previous = XposedHelpers.getIntField(param.thisObject, availableTimeField);
+                                        stack.pop();
+                                        stack.push(previous);
+                                        MessageObject wrapper = new MessageObject(param.args[0]);
+                                        TLRPC.Message message = wrapper.getMessageOwner();
+                                        if (message == null || message.get_Message() == null) return;
+                                        String prefix = prefix(message);
+                                        if (prefix == null) return;
+                                        Object media = XposedHelpers.getObjectField(message.get_Message(), mediaField);
+                                        boolean poll = media != null && pollMedia != null && pollMedia.isInstance(media);
+                                        float density = ((android.view.View) param.thisObject).getResources().getDisplayMetrics().density;
+                                        int available = previous > 0 ? previous : poll ? XposedHelpers.getIntField(param.thisObject, bgWidthField) - (int) Math.ceil(31 * density) : 0;
+                                        TextPaint paint = Theme.getTextPaint();
+                                        if (available > 0 && paint != null) XposedHelpers.setIntField(param.thisObject, availableTimeField, Math.max(1, available - (int) Math.ceil(paint.measureText(prefix + " "))));
+                                    } catch (Throwable error) { Logger.e(error); }
                                 }
                                 @Override
                                 protected void afterMethod(MethodHookParam param) {
                                     try {
-                                        java.util.ArrayDeque<Integer> stack=widths.get();
-                                        if(!stack.isEmpty()){
-                                            int old=stack.pop();
-                                            try{if(old!=Integer.MIN_VALUE)XposedHelpers.setIntField(param.thisObject,Obfuscate.getFieldName("ChatMessageCell","availableTimeWidth"),old);}
-                                            finally{if(stack.isEmpty())widths.remove();}
+                                        java.util.ArrayDeque<Integer> stack = widths.get();
+                                        if (stack != null && !stack.isEmpty()) {
+                                            int old = stack.pop();
+                                            try { if (old != Integer.MIN_VALUE && availableTimeField != null) XposedHelpers.setIntField(param.thisObject, availableTimeField, old); }
+                                            finally { if (stack.isEmpty()) widths.remove(); }
                                         }
-                                        if(!param.hasThrowable())apply(param.thisObject, param.args[0]);
+                                        if (!param.hasThrowable()) apply(param.thisObject, param.args[0]);
                                     } catch (Throwable e) {
                                         Logger.e(e);
                                     }
@@ -77,9 +92,13 @@ public class MessageTimeModifier {
     }
 
     private static String prefix(TLRPC.Message message) {
-        if(message==null||message.get_Message()==null)return null;
-        if(ConfigManager.showDeletedMessages!=null&&ConfigManager.showDeletedMessages.isEnable()&&(message.getFlags()&ShowDeletedMessages.FLAG_DELETED)!=0)return Translator.get(Keys.Deleted);
-        return ConfigManager.showMessageId!=null&&ConfigManager.showMessageId.isEnable()&&message.getId()!=0?"ID "+message.getId():null;
+        if (message == null || message.get_Message() == null) return null;
+        boolean showDel = ConfigManager.showDeletedMessages != null && ConfigManager.showDeletedMessages.isEnable()
+                && (message.getFlags() & ShowDeletedMessages.FLAG_DELETED) != 0;
+        boolean showId = ConfigManager.showMessageId != null && ConfigManager.showMessageId.isEnable() && message.getId() != 0;
+        if (showDel && showId) return Translator.get(Keys.Deleted) + " ID " + message.getId();
+        if (showDel) return Translator.get(Keys.Deleted);
+        return showId ? "ID " + message.getId() : null;
     }
 
     private static void apply(Object cellObject, Object messageObject)
@@ -100,24 +119,20 @@ public class MessageTimeModifier {
 
             TLRPC.Message message = msg.getMessageOwner();
 
-            if (message.get_Message() == null)
+            if (message == null || message.get_Message() == null)
                 return;
 
-            String prefix = null;
-            boolean redColor = false;
+            boolean isDeleted = deleted && (message.getFlags() & ShowDeletedMessages.FLAG_DELETED) != 0;
+            boolean hasId = id && message.getId() != 0;
+            if (!isDeleted && !hasId) return;
 
-            if (id && message.getId() != 0) {
-                prefix = "ID " + message.getId();
-
+            if (isDeleted && hasId) {
+                prependTime(cellObject, Translator.get(Keys.Deleted), true, "ID " + message.getId());
+            } else if (isDeleted) {
+                prependTime(cellObject, Translator.get(Keys.Deleted), true, null);
+            } else {
+                prependTime(cellObject, "ID " + message.getId(), false, null);
             }
-
-            if (deleted && (message.getFlags() & ShowDeletedMessages.FLAG_DELETED) != 0) {
-                prefix = Translator.get(Keys.Deleted);
-                redColor = true;
-            }
-
-            if (prefix != null)
-                prependTime(cellObject, prefix, redColor);
 
         } catch (Throwable e) {
             Logger.e(e);
@@ -132,7 +147,7 @@ public class MessageTimeModifier {
             return null;
     }
 
-    private static void prependTime(Object object, String value, boolean red) {
+    private static void prependTime(Object object, String value, boolean red, String suffix) {
         ChatMessageCell cell = new ChatMessageCell(object);
         SpannableStringBuilder time = convertToStringBuilder(cell.getCurrentTimeString());
 
@@ -143,6 +158,9 @@ public class MessageTimeModifier {
 
         if (red)
             spannableStringBuilder.setSpan(new ForegroundColorSpan(Color.rgb(255, 0, 0)), 0, spannableStringBuilder.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (suffix != null) {
+            spannableStringBuilder.append(" ").append(suffix);
+        }
         spannableStringBuilder.append(" ");
 
         time.insert(0, spannableStringBuilder);

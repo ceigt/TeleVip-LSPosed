@@ -446,6 +446,20 @@ public final class RegressionInstrumentation extends Instrumentation {
                 cursor.moveToFirst();
                 check(cursor.getInt(0) == 1, "legacy history not preserved");
             }
+            try (android.database.Cursor mode = db.getReadableDatabase().rawQuery("PRAGMA journal_mode", null)) {
+                check(mode.moveToFirst() && "wal".equalsIgnoreCase(mode.getString(0)), "MessageDatabase WAL mode not enabled");
+            }
+            check(db.usage(101).legacyRows == 1, "legacy row usage count wrong");
+            check(db.clearLegacyUnattributed() == 1 && db.usage(101).legacyRows == 0, "clearLegacyUnattributed failed");
+            check(com.my.televip.settings.SettingsSearch.matches(null, "Alpha")
+                    && com.my.televip.settings.SettingsSearch.matches("   ", "Alpha")
+                    && com.my.televip.settings.SettingsSearch.matches("al", "Alpha"), "SettingsSearch regression");
+            com.my.televip.features.other.BooleanFieldScope bfs = new com.my.televip.features.other.BooleanFieldScope();
+            bfs.exitIfTop(new Object());
+            com.my.televip.features.messages.ReadTimeCache rtc = new com.my.televip.features.messages.ReadTimeCache();
+            com.my.televip.features.messages.ReadTimeCache.Token tok = rtc.begin(1, 2, 3, 1000L);
+            check(tok != null && !rtc.finish(tok, 10, 40000L), "expired ReadTimeCache finish should fail");
+            check(rtc.begin(1, 2, 3, 40000L) != null, "expired ReadTimeCache token leaked pending slot");
             MessageDatabase.AccountSession a = db.session(101), b = db.session(202);
             check(!db.hasHistory(a, 999, 7), "legacy history exposed");
             db.addMessage(a, -100, 7, "A", 1);

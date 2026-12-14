@@ -44,13 +44,27 @@ public class DownloadSpeed {
     }
 
     private static void installPremiumSettings() {
-        HMethod.hookMethod(ClassLoad.getClass(ClassNames.FILE_LOAD_OPERATION), Obfuscate.getMethodName("FileLoadOperation", "updateParams"), new BaseMethodHook() {
+        Class<?> opClass = ClassLoad.getClass(ClassNames.FILE_LOAD_OPERATION);
+        Class<?> userConfigClass = ClassLoad.getClass(ClassNames.USER_CONFIG);
+        Field forceSmallField = null, downloadStoryField = null;
+        try {
+            forceSmallField = opClass.getDeclaredField(Obfuscate.getFieldName("FileLoadOperation", "forceSmallChunk"));
+            forceSmallField.setAccessible(true);
+            downloadStoryField = opClass.getDeclaredField(Obfuscate.getFieldName("FileLoadOperation", "downloadStory"));
+            downloadStoryField.setAccessible(true);
+        } catch (Throwable ignored) {}
+        final Field forceSmall = forceSmallField;
+        final Field downloadStory = downloadStoryField;
+
+        HMethod.hookMethod(opClass, Obfuscate.getMethodName("FileLoadOperation", "updateParams"), new BaseMethodHook() {
             @Override
             protected void afterMethod(MethodHookParam param) throws IllegalAccessException {
                 if (enabled() && !param.hasThrowable()) {
+                    if (forceSmall != null && forceSmall.getBoolean(param.thisObject)) return;
+                    if (downloadStory != null && downloadStory.getBoolean(param.thisObject)) return;
                     FileLoadOperation fileLoadOperation = new FileLoadOperation(param.thisObject);
                     // Extra connections can cause server waits for non-Premium accounts.
-                    if (!fileLoadOperation.hasRealPremium()) return;
+                    if (userConfigClass == null || !fileLoadOperation.hasRealPremium()) return;
 
                     int downloadChunkSizeBig = 1024 * 512;
                     int maxDownloadRequests = 8;
@@ -81,21 +95,17 @@ public class DownloadSpeed {
                 forceSmall, story));
         if (distinct.size() != 7) throw new NoSuchFieldException("Overlapping download policy fields");
 
-        ThreadLocal<Set<MethodHookParam>> widened = new ThreadLocal<>();
+        ThreadLocal<Object[]> widened = new ThreadLocal<>();
         AtomicBoolean logged = new AtomicBoolean();
         HMethod.hookMethod(dispatch, new BaseMethodHook() {
             @Override protected void beforeMethod(MethodHookParam call) throws IllegalAccessException {
                 Object operation = call.thisObject;
+                int currentSlots = connections.getInt(operation);
                 if (!enabled() || !DownloadTuning.widenConnections((int) call.args[0],
                         budget.getBoolean(operation), forceSmall.getBoolean(operation),
-                        story.getBoolean(operation), total.getLong(operation), connections.getInt(operation),
+                        story.getBoolean(operation), total.getLong(operation), currentSlots,
                         chunk.getInt(operation), requests.getInt(operation))) return;
-                Set<MethodHookParam> calls = widened.get();
-                if (calls == null) {
-                    calls = Collections.newSetFromMap(new IdentityHashMap<>());
-                    widened.set(calls);
-                }
-                calls.add(call);
+                widened.set(new Object[]{call, currentSlots, widened.get()});
                 // Let Telegram select and track the actual slot for sending, cancellation and retries.
                 DownloadTuning.writeCounter(connections, operation, DownloadTuning.ROTATION_SLOTS);
                 if (logged.compareAndSet(false, true)) {
@@ -105,15 +115,12 @@ public class DownloadSpeed {
             }
 
             @Override protected void afterMethod(MethodHookParam call) throws IllegalAccessException {
-                Set<MethodHookParam> calls = widened.get();
-                if (calls == null) return;
-                try {
-                    if (calls.remove(call)) {
-                        DownloadTuning.writeCounter(connections, call.thisObject, DownloadTuning.NATIVE_SLOTS);
-                    }
-                } finally {
-                    if (calls.isEmpty()) widened.remove();
-                }
+                Object[] frame = widened.get();
+                if (frame == null || frame[0] != call) return;
+                Object[] parent = (Object[]) frame[2];
+                if (parent == null) widened.remove();
+                else widened.set(parent);
+                DownloadTuning.writeCounter(connections, call.thisObject, (int) frame[1]);
             }
         });
     }

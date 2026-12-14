@@ -17,6 +17,10 @@ import com.my.televip.virtuals.ui.ChatActivity;
 public class HidePinnedMessages {
     public static volatile boolean isEnable = false;
 
+    private static boolean enabled() {
+        return ConfigManager.hidePinnedMessages != null && ConfigManager.hidePinnedMessages.isEnable();
+    }
+
     public static synchronized void init() {
         try (HookInstallation attempt = HookInstallation.begin()) {
             if (!isEnable) {
@@ -25,23 +29,28 @@ public class HidePinnedMessages {
                             Obfuscate.getMethodName("ChatActivity", "createPinnedMessageView"), new BaseMethodHook() {
                                 @Override
                                 protected void afterMethod(MethodHookParam param) {
-                                    if (ConfigManager.hidePinnedMessages.isEnable()) {
+                                    if (enabled()) {
                                         View button = new ChatActivity(param.thisObject).getPinnedMessageView();
                                         if (button != null && button.getVisibility() != View.GONE)
                                             button.setVisibility(View.GONE);
                                     }
                                 }
                             });
-                    HMethod.hookMethod(ClassLoad.getClass(ClassNames.CHAT_ACTIVITY), Obfuscate.getMethodName("ChatActivity", "updatePinnedMessageView"), ClientManager.is(ClientManager.Client.Telegram) ? int.class : boolean.class, ClientManager.is(ClientManager.Client.Telegram) ? boolean.class : int.class, new BaseMethodHook() {
-                        @Override
-                        protected void afterMethod(MethodHookParam param) {
-                            if (ConfigManager.hidePinnedMessages.isEnable()) {
-                                View button = new ChatActivity(param.thisObject).getPinnedMessageView();
-                                if (button != null && button.getVisibility() != View.GONE)
-                                    button.setVisibility(View.GONE);
-                            }
-                        }
-                    });
+                    HMethod.hookMethod(ClassLoad.getClass(ClassNames.CHAT_ACTIVITY),
+                            Obfuscate.getMethodName("ChatActivity", "updatePinnedMessageView"),
+                            ArgsResolver.merge("updatePinnedMessageView",
+                                    new Class[]{ClientManager.is(ClientManager.Client.Telegram) ? int.class : boolean.class,
+                                            ClientManager.is(ClientManager.Client.Telegram) ? boolean.class : int.class},
+                                    new BaseMethodHook() {
+                                @Override
+                                protected void afterMethod(MethodHookParam param) {
+                                    if (enabled()) {
+                                        View button = new ChatActivity(param.thisObject).getPinnedMessageView();
+                                        if (button != null && button.getVisibility() != View.GONE)
+                                            button.setVisibility(View.GONE);
+                                    }
+                                }
+                            }));
                 }
                 isEnable = attempt.isComplete();
             }

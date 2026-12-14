@@ -76,18 +76,29 @@ public final class AdBlock {
                 }
             });
             // Responses to requests already in flight, plus the five-minute host cache.
-            for(int i=0;i<2;i++) {
+            for(int i=0;i<requests.length;i++) {
                 Class<?> req=ClassLoad.getClass("org.telegram.tgnet.TLRPC$"+requests[i]);
                 Class<?> res=ClassLoad.getClass("org.telegram.tgnet.TLRPC$"+empty[i]);
+                final AdResponseFilter.EmptyResponse emptyFactory=req==null ? null : responses.get(req);
+                if(emptyFactory==null) continue;
+                final boolean promo=(i==2);
                 try {
-                    final AdResponseFilter.EmptyResponse emptyFactory=AdResponseFilter.emptyResponse(res);
                     HMethod.hookMethod(AdResponseFilter.reader(req,
                             ClassLoad.getClass("org.telegram.tgnet.InputSerializedData"),
                             ClassLoad.getClass(ClassNames.TL_OBJECT), res), new BaseMethodHook() {
                         @Override protected void afterMethod(MethodHookParam param) {
                             if(param.hasThrowable()) return;
-                            try {param.setResult(AdResponseFilter.answer(param.getResult(),emptyFactory,enabled()));}
-                            catch(Throwable error) {Logger.e(error);}
+                            try {
+                                Object original=param.getResult();
+                                Object filtered=AdResponseFilter.answer(original,emptyFactory,enabled());
+                                if(promo && filtered!=null && filtered!=original) {
+                                    int exp=(int)(System.currentTimeMillis()/1000L)+3600;
+                                    try { exp=ConnectionsManager.getInstance(UserConfig.getSelectedAccount()).getCurrentTime()+3600; }
+                                    catch(Throwable ignored) {}
+                                    XposedHelpers.setIntField(filtered,Obfuscate.getFieldName("TLRPC$TL_help_promoDataEmpty","expires"),exp);
+                                }
+                                param.setResult(filtered);
+                            } catch(Throwable error) {Logger.e(error);}
                         }
                     });
                 } catch(Throwable error) {HookInstallation.failure();Logger.e(error);}
@@ -108,8 +119,10 @@ public final class AdBlock {
         if(preferences==null) {
             Object controller=XposedHelpers.callStaticMethod(ClassLoad.getClass(ClassNames.MESSAGES_CONTROLLER),
                     Obfuscate.getMethodName("MessagesController","getInstance"),account);
+            if(controller==null) return;
             preferences=(SharedPreferences)XposedHelpers.getObjectField(controller,
                     Obfuscate.getFieldName("MessagesController","mainPreferences"));
+            if(preferences==null) return;
             settings.put(account,preferences);
         }
         boolean saved=false;

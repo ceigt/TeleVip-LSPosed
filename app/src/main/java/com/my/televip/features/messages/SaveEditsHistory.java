@@ -1,9 +1,14 @@
 package com.my.televip.features.messages;
 
 import android.app.Activity;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.view.ContextThemeWrapper;
+import android.widget.LinearLayout;
 import com.my.televip.compat.XposedHelpers;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import com.my.televip.Class.ClassLoad;
 import com.my.televip.Class.ClassNames;
 import com.my.televip.Clients.ClientManager;
@@ -107,11 +112,20 @@ public final class SaveEditsHistory {
                         MessageStorage.post(() -> {
                             List<MessageDatabase.Edit> edits = database.getHistory(session, dialogId, messageId);
                             StringBuilder text = new StringBuilder();
-                            for (MessageDatabase.Edit edit : edits) {
+                            int start = Math.max(0, edits.size() - 50);
+                            for (int i = start; i < edits.size(); i++) {
+                                MessageDatabase.Edit edit = edits.get(i);
                                 String date = ConverterCalendar.formatDate(edit.capturedAt);
                                 text.append(Translator.get(Keys.Message)).append(edit.number).append(" ");
                                 if (date != null) text.append(date);
-                                text.append('\n').append(edit.text).append("\n\n");
+                                text.append('\n');
+                                if (edit.text != null && edit.text.length() > 8192) {
+                                    text.append(edit.text, 0, 8192).append("…");
+                                } else {
+                                    text.append(edit.text);
+                                }
+                                text.append("\n\n");
+                                if (text.length() > 131072) break;
                             }
                             AndroidUtilities.runOnUIThread(() -> {
                                 try {
@@ -150,7 +164,7 @@ public final class SaveEditsHistory {
                             // History loads also carry edits made while this chat was closed/offline.
                             if (!liveEdit && (message.getFlags() & (1 << 15)) == 0) continue;
                             long dialogId = MessageObject.getDialogId(message);
-                            if (message.getId() > 0 && dialogId != 0 && message.getMessage() != null)
+                            if (message.getId() > 0 && dialogId != 0 && !isEphemeral(dialogId, message) && message.getMessage() != null)
                                 pending.add(new PendingEdit(dialogId, message.getId(), message.getMessage(), capturedAt));
                         }
                         // This is the actual storage-queue body: the public enqueue wrapper can be inlined.
@@ -169,7 +183,7 @@ public final class SaveEditsHistory {
                             int state=XposedHelpers.getIntField(value,Obfuscate.getFieldName("TLRPC$Message","send_state"));
                             if((message.getFlags()&(1<<15))==0&&state!=3)continue;
                             long dialog=MessageObject.getDialogId(message);
-                            if(message.getId()>0&&dialog!=0&&message.getMessage()!=null)pending.add(new PendingEdit(dialog,message.getId(),message.getMessage(),now));
+                            if(message.getId()>0&&dialog!=0&&!isEphemeral(dialog,message)&&message.getMessage()!=null)pending.add(new PendingEdit(dialog,message.getId(),message.getMessage(),now));
                         }
                         try{capturePreviousVersions(storage,session,pending);}catch(Throwable error){Logger.e(error);}
                     }
@@ -179,31 +193,155 @@ public final class SaveEditsHistory {
                 + ", storage=" + storageHook + ", local="+localStorageHook+", logout=" + cleanupHook);
     }
 
+    private static boolean isEphemeral(long dialogId, TLRPC.Message message) {
+        if (LocalData.isEncryptedDialog(dialogId)) return true;
+        Object raw = message == null ? null : message.get_Message();
+        if (raw == null) return true;
+        if (message.getTtl() != 0) return true;
+        if (XposedHelpers.getIntField(raw, Obfuscate.getFieldName("TLRPC$Message", "ttl_period")) != 0) return true;
+        Object media = XposedHelpers.getObjectField(raw, Obfuscate.getFieldName("TLRPC$Message", "media"));
+        return media != null && XposedHelpers.getIntField(media, Obfuscate.getFieldName("TLRPC$MessageMedia", "ttl_seconds")) != 0;
+    }
+
     private static void capturePreviousVersions(MessagesStorage storage, AccountSession session, List<PendingEdit> pending) {
-        if (!database.isCurrent(session) || !ConfigManager.saveEditsHistory.isEnable()
+        if (pending.isEmpty() || !database.isCurrent(session) || !ConfigManager.saveEditsHistory.isEnable()
                 || storage.getAccountUserId() != session.accountId) return;
         SQLiteDatabase hostDb = storage.getDatabase();
+        java.util.Map<Long, java.util.Map<Integer, PendingEdit>> byDialog = new java.util.LinkedHashMap<>();
         for (PendingEdit edit : pending) {
-            SQLiteCursor cursor = null;
-            NativeByteBuffer data = null;
-            try {
-                cursor = hostDb.queryFinalized(String.format(Locale.US,
-                        "SELECT data FROM messages_v2 WHERE mid=%d AND uid=%d", edit.messageId, edit.dialogId), new Object[0]);
-                if (!cursor.next()) continue;
-                data = cursor.byteBufferValue(0);
-                if (data == null || data.nativeByteBuffer == null) continue;
-                TLRPC.Message previous = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
-                if (previous == null || previous.get_Message() == null) continue;
-                previous.readAttachPath(data, session.accountId);
-                String oldText = previous.getMessage();
-                if (oldText != null && !oldText.equals(edit.newText))
-                    database.addMessage(session, edit.dialogId, edit.messageId, oldText, edit.capturedAt);
-            } catch (Throwable error) { Logger.e(error); }
-            finally {
-                try { if (data != null && data.nativeByteBuffer != null) data.reuse(); }
+            if (LocalData.isEncryptedDialog(edit.dialogId)) continue;
+            byDialog.computeIfAbsent(edit.dialogId, k -> new java.util.LinkedHashMap<>()).put(edit.messageId, edit);
+        }
+        List<MessageDatabase.CapturedEdit> captured = new ArrayList<>();
+        for (java.util.Map.Entry<Long, java.util.Map<Integer, PendingEdit>> group : byDialog.entrySet()) {
+            long dialogId = group.getKey();
+            java.util.Map<Integer, PendingEdit> map = group.getValue();
+            if (map.size() == 1) {
+                PendingEdit edit = map.values().iterator().next();
+                readRow(hostDb, session, dialogId, edit, captured);
+                continue;
+            }
+            List<Integer> ids = new ArrayList<>(map.keySet());
+            for (int offset = 0; offset < ids.size(); offset += 500) {
+                int end = Math.min(ids.size(), offset + 500);
+                StringBuilder in = new StringBuilder();
+                for (int i = offset; i < end; i++) {
+                    if (i > offset) in.append(',');
+                    in.append(ids.get(i));
+                }
+                SQLiteCursor cursor = null;
+                try {
+                    cursor = hostDb.queryFinalized(String.format(Locale.US,
+                            "SELECT data,mid FROM messages_v2 WHERE uid=%d AND mid IN (%s)", dialogId, in), new Object[0]);
+                    while (cursor.next()) {
+                        int mid = cursor.intValue(1);
+                        PendingEdit edit = map.get(mid);
+                        if (edit == null) continue;
+                        NativeByteBuffer data = cursor.byteBufferValue(0);
+                        if (data == null || data.nativeByteBuffer == null) continue;
+                        try {
+                            extractOldText(data, session.accountId, dialogId, edit, captured);
+                        } finally { data.reuse(); }
+                    }
+                } catch (Throwable error) { Logger.e(error); }
                 finally { if (cursor != null) cursor.dispose(); }
             }
         }
+        if (!captured.isEmpty()) database.addMessages(session, captured);
+    }
+
+    private static void readRow(SQLiteDatabase hostDb, AccountSession session, long dialogId, PendingEdit edit, List<MessageDatabase.CapturedEdit> out) {
+        SQLiteCursor cursor = null;
+        NativeByteBuffer data = null;
+        try {
+            cursor = hostDb.queryFinalized(String.format(Locale.US,
+                    "SELECT data FROM messages_v2 WHERE mid=%d AND uid=%d", edit.messageId, dialogId), new Object[0]);
+            if (!cursor.next()) return;
+            data = cursor.byteBufferValue(0);
+            if (data == null || data.nativeByteBuffer == null) return;
+            extractOldText(data, session.accountId, dialogId, edit, out);
+        } catch (Throwable error) { Logger.e(error); }
+        finally {
+            try { if (data != null && data.nativeByteBuffer != null) data.reuse(); }
+            finally { if (cursor != null) cursor.dispose(); }
+        }
+    }
+
+    private static void extractOldText(NativeByteBuffer data, long accountId, long dialogId, PendingEdit edit, List<MessageDatabase.CapturedEdit> out) {
+        TLRPC.Message previous = TLRPC.Message.TLdeserialize(data, data.readInt32(false), false);
+        if (previous == null || previous.get_Message() == null || isEphemeral(dialogId, previous)) return;
+        previous.readAttachPath(data, accountId);
+        String oldText = previous.getMessage();
+        if (oldText != null && !oldText.equals(edit.newText)) {
+            out.add(new MessageDatabase.CapturedEdit(dialogId, edit.messageId, oldText, edit.capturedAt));
+        }
+    }
+
+    public static MessageDatabase.HistoryUsage usage(long accountId) {
+        initAccountCleanup();
+        return database.usage(accountId);
+    }
+
+    public static void manageHistory(Activity activity) {
+        initAccountCleanup();
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        long account = UserConfig.getUserConfig().getClientUserId();
+        AccountSession session = database.session(account);
+        boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        Context ui = new ContextThemeWrapper(activity, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
+        MessageStorage.post(() -> {
+            try {
+                MessageDatabase.HistoryUsage stats = database.usage(account);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed() || !database.isCurrent(session)
+                            || UserConfig.getUserConfig().getClientUserId() != account) return;
+                    String size = String.format(Locale.US, "%.2f", stats.fileBytes / (1024.0 * 1024.0));
+                    LinearLayout layout = new LinearLayout(ui);
+                    layout.setOrientation(LinearLayout.VERTICAL);
+                    int pad = (int) (16 * activity.getResources().getDisplayMetrics().density + 0.5f);
+                    layout.setPadding(pad, pad / 2, pad, pad / 2);
+                    TextView info = new TextView(ui);
+                    info.setText(Translator.get("EditHistoryUsage", stats.accountRows, stats.totalRows, stats.legacyRows, size));
+                    layout.addView(info);
+                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(ui)
+                            .setTitle(Translator.get("EditHistoryTools"))
+                            .setView(layout)
+                            .setPositiveButton(android.R.string.ok, null);
+                    if (stats.legacyRows > 0) {
+                        builder.setNeutralButton(Translator.get("ClearLegacyHistory", stats.legacyRows), (d, w) -> {
+                            new android.app.AlertDialog.Builder(ui)
+                                    .setTitle(Translator.get("EditHistoryTools"))
+                                    .setMessage(Translator.get("ClearHistoryNotice", stats.legacyRows))
+                                    .setNegativeButton(android.R.string.cancel, null)
+                                    .setPositiveButton(android.R.string.ok, (c, n) -> MessageStorage.post(() -> {
+                                        int removed = database.clearLegacyUnattributed();
+                                        AndroidUtilities.runOnUIThread(() -> {
+                                            if (!activity.isFinishing() && !activity.isDestroyed())
+                                                Toast.makeText(activity, Translator.get("HistoryCleared", removed), Toast.LENGTH_SHORT).show();
+                                        });
+                                    })).show();
+                        });
+                    }
+                    if (stats.accountRows > 0) {
+                        builder.setNegativeButton(Translator.get("ClearAccountHistory"), (d, w) -> {
+                            new android.app.AlertDialog.Builder(ui)
+                                    .setTitle(Translator.get("ClearAccountHistory"))
+                                    .setMessage(Translator.get("ClearHistoryNotice", stats.accountRows))
+                                    .setNegativeButton(android.R.string.cancel, null)
+                                    .setPositiveButton(android.R.string.ok, (c, n) -> MessageStorage.post(() -> {
+                                        if (!database.isCurrent(session)) return;
+                                        int removed = database.clearAccountHistory(account);
+                                        AndroidUtilities.runOnUIThread(() -> {
+                                            if (!activity.isFinishing() && !activity.isDestroyed())
+                                                Toast.makeText(activity, Translator.get("HistoryCleared", removed), Toast.LENGTH_SHORT).show();
+                                        });
+                                    })).show();
+                        });
+                    }
+                    builder.show();
+                });
+            } catch (Throwable error) { Logger.e(error); }
+        });
     }
 
     private static void showHistory(Activity activity, String history) {

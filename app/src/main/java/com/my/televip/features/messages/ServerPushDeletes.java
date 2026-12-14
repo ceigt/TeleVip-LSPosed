@@ -31,17 +31,20 @@ public final class ServerPushDeletes {
                             if (arg instanceof Long && !haveDialog) { dialog = (long)arg; haveDialog = true; }
                             if (arg instanceof ArrayList) ids = new ArrayList<>((ArrayList<Integer>)arg);
                         }
-                        if (!haveDialog || dialog != 0 && (dialog & 0xffffffffL) == 0 || ids == null || ids.isEmpty()) return;
+                        if (!haveDialog || dialog != 0 && LocalData.isEncryptedDialog(dialog) || ids == null || ids.isEmpty()) return;
                         for (Integer id : ids) if (id == null || id <= 0) return;
                         MessagesController controller = new MessagesController(p.thisObject);
                         MessagesStorage storage = controller.getMessagesStorage();
                         long account = storage.getAccountUserId();
                         if (account == 0) return;
-                        if (dialog >= 0) for (int id : ids) mark(controller.getDialogMessagesByIds().get(id));
+                        for (int id : ids) mark(controller.getDialogMessagesByIds().get(id));
                         ArrayList<Object> cached = controller.getDialogMessage().get(dialog);
-                        if (cached != null) for (Object value : cached) {
-                            TLRPC.Message owner = new MessageObject(value).getMessageOwner();
-                            if (owner != null && ids.contains(owner.getId())) mark(value);
+                        if (cached != null) {
+                            java.util.Set<Integer> idSet = new java.util.HashSet<>(ids);
+                            for (Object value : cached) {
+                                TLRPC.Message owner = new MessageObject(value).getMessageOwner();
+                                if (owner != null && idSet.contains(owner.getId())) mark(value);
+                            }
                         }
                         long target = dialog;
                         ArrayList<Integer> snapshot = ids;

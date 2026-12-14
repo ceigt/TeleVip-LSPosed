@@ -31,7 +31,7 @@ public final class PrivacyProtection {
     };
     private PrivacyProtection() {}
 
-    public static void prepare() {
+    public static synchronized void prepare() {
         Map<Class<?>, PrivacyRequestKind> found = new HashMap<>();
         for (String name : REQUESTS) {
             Class<?> type = ClassLoad.getClass(name);
@@ -135,8 +135,8 @@ public final class PrivacyProtection {
             Logger.e(failure);
             try {
                 Object error = XposedHelpers.newInstance(ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_error"));
-                XposedHelpers.setIntField(error, "code", 503);
-                XposedHelpers.setObjectField(error, "text", "TELEVIP_PRIVACY_UNAVAILABLE");
+                XposedHelpers.setIntField(error, Obfuscate.getFieldName("TLRPC$TL_error", "code"), 503);
+                XposedHelpers.setObjectField(error, Obfuscate.getFieldName("TLRPC$TL_error", "text"), "TELEVIP_PRIVACY_UNAVAILABLE");
                 dispatch(callback, null, error, normal == null);
             } catch (Throwable second) { Logger.e(second); }
         }

@@ -34,11 +34,12 @@ public final class HookInstallation implements AutoCloseable {
     }
 
     /** Callback class identifies the source installation site, not a callback instance. */
-    public static synchronized void install(Executable member, Class<?> callbackType, Runnable installer) {
+    public static synchronized boolean install(Executable member, Class<?> callbackType, Runnable installer) {
         if (member == null || callbackType == null) {
             failure();
             throw new IllegalArgumentException("Missing hook target or callback");
         }
+        boolean newlyInstalled = false;
         Set<Class<?>> callbacks = installed.get(member);
         if (callbacks == null || !callbacks.contains(callbackType)) {
             try { installer.run(); }
@@ -48,9 +49,11 @@ public final class HookInstallation implements AutoCloseable {
                 installed.put(member, callbacks);
             }
             callbacks.add(callbackType);
+            newlyInstalled = true;
         }
         HookInstallation attempt = current.get();
         if (attempt != null) attempt.successes++;
+        return newlyInstalled;
     }
 
     @Override public void close() {

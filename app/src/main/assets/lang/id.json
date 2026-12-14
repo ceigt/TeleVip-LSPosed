@@ -21,7 +21,7 @@
   "UserOffline": "Anda sedang offline",
   "DisableStories": "Nonaktifkan 'Cerita'",
   "HideUpdateApp": "Sembunyikan Pembaruan Aplikasi",
-  "JoinTeleVip": "Gabung ke kanal Re: TeleVIP agar jadi yang pertama mendapat pembaruan dan fitur baru, serta bisa bertanya di kolom komentar",
+  "JoinTeleVip": "Gabung ke kanal TeleVip agar jadi yang pertama mendapat pembaruan dan fitur baru, serta bisa bertanya di kolom komentar",
   "Join": "Gabung",
   "DontShowAgain": "Jangan tampilkan lagi",
   "RestartApp": "Mulai Ulang Aplikasi",
@@ -99,7 +99,7 @@
   "ApproximateCreationDate": "Perkiraan Tanggal Dibuat",
   "Age": "Usia",
   "ApproximateCreationDateNotice": "Tanggal ini hanya perkiraan berdasarkan ID Telegram dan mungkin berbeda dari tanggal pembuatan sebenarnya.",
-  "TeleVip": "Re: TeleVIP",
+  "TeleVip": "TeleVip",
   "EnableVoiceMessageSaving": "Izinkan Menyimpan Pesan Suara",
   "PreviousArchive": "Halaman sebelumnya"
 }

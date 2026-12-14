@@ -32,6 +32,7 @@ public final class LocalStateStore extends SQLiteOpenHelper {
     private final Set<Long> revoked = ConcurrentHashMap.newKeySet();
     private final Map<Long,Long> generations = new ConcurrentHashMap<>();
     private final Map<String, Position> positions = new ConcurrentHashMap<>();
+    private volatile boolean atCapacity;
 
     public static final class Position {
         public final int read, scroll;
@@ -47,6 +48,7 @@ public final class LocalStateStore extends SQLiteOpenHelper {
     }
     public LocalStateStore(Context context,String path) {
         super(context.getApplicationContext(),path,null,1);
+        setWriteAheadLoggingEnabled(true);
         cleanup=context.getApplicationContext().getSharedPreferences("TeleVipLocalCleanup",0);
     }
     @Override public void onCreate(SQLiteDatabase db) {
@@ -55,16 +57,26 @@ public final class LocalStateStore extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE forgotten(account INTEGER NOT NULL,dialog INTEGER NOT NULL,mid INTEGER NOT NULL,PRIMARY KEY(account,dialog,mid))");
         db.execSQL("CREATE TABLE cleared(account INTEGER NOT NULL,dialog INTEGER NOT NULL,before_date INTEGER NOT NULL,PRIMARY KEY(account,dialog))");
     }
-    @Override public void onConfigure(SQLiteDatabase db) { try(Cursor cursor=db.rawQuery("PRAGMA secure_delete=ON",null)){cursor.moveToFirst();} }
+    @Override public void onConfigure(SQLiteDatabase db) {
+        try(Cursor cursor=db.rawQuery("PRAGMA secure_delete=ON",null)){cursor.moveToFirst();}
+        try(Cursor cursor=db.rawQuery("PRAGMA synchronous=NORMAL",null)){cursor.moveToFirst();}
+        try(Cursor cursor=db.rawQuery("PRAGMA busy_timeout=5000",null)){cursor.moveToFirst();}
+    }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) { throw new IllegalStateException("Unsupported local state migration"); }
     @Override public synchronized void onOpen(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS deleted_ranges(account INTEGER,dialog INTEGER,min_date INTEGER,max_date INTEGER,PRIMARY KEY(account,dialog,min_date,max_date))");
         db.execSQL("CREATE TABLE IF NOT EXISTS archive_usage(singleton INTEGER PRIMARY KEY CHECK(singleton=1),entries INTEGER,bytes INTEGER)");
-        db.execSQL("INSERT OR REPLACE INTO archive_usage SELECT 1,COUNT(*),COALESCE(SUM(length(payload)+length(CAST(text AS BLOB))),0) FROM archive");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_archive_account_captured ON archive(account,captured DESC,mid DESC)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_archive_account_dialog_date ON archive(account,dialog,date)");
+        if(scalar(db,"SELECT COUNT(*) FROM archive_usage WHERE singleton=1",null)==0) {
+            db.execSQL("INSERT OR REPLACE INTO archive_usage SELECT 1,COUNT(*),COALESCE(SUM(length(payload)+length(CAST(text AS BLOB))),0) FROM archive");
+        }
         db.execSQL("CREATE TRIGGER IF NOT EXISTS archive_added AFTER INSERT ON archive BEGIN UPDATE archive_usage SET entries=entries+1,bytes=bytes+length(NEW.payload)+length(CAST(NEW.text AS BLOB)) WHERE singleton=1; END");
         db.execSQL("CREATE TRIGGER IF NOT EXISTS archive_removed AFTER DELETE ON archive BEGIN UPDATE archive_usage SET entries=entries-1,bytes=bytes-length(OLD.payload)-length(CAST(OLD.text AS BLOB)) WHERE singleton=1; END");
         for(String key:cleanup.getAll().keySet()) if(key.startsWith("account_")) {
-            long account=Long.parseLong(key.substring(8));
+            long account;
+            try { account=Long.parseLong(key.substring(8)); }
+            catch(NumberFormatException malformed) { cleanup.edit().remove(key).apply(); continue; }
             clearAccountRows(db,account,false);
             synchronized(sessionLock){
                 // Recover prior-process markers, but never finish a live clearConfig().
@@ -73,6 +85,7 @@ public final class LocalStateStore extends SQLiteOpenHelper {
                     throw new IllegalStateException("Cannot recover local cleanup");
             }
         }
+        refreshCapacity(db);
     }
     private static String key(long account,long dialog,long topic) { return account+":"+dialog+":"+topic; }
     private static String[] args(long... values) { String[] a=new String[values.length];for(int i=0;i<a.length;i++)a[i]=Long.toString(values[i]);return a; }
@@ -107,21 +120,31 @@ public final class LocalStateStore extends SQLiteOpenHelper {
             throw new IllegalArgumentException("Invalid archived message");
     }
     private static long scalar(SQLiteDatabase db,String sql,String[] args) { try(Cursor c=db.rawQuery(sql,args)) {return c.moveToFirst()?c.getLong(0):0;} }
+    private void refreshCapacity(SQLiteDatabase db) {
+        try(Cursor c=db.rawQuery("SELECT entries,bytes FROM archive_usage WHERE singleton=1",null)) {
+            atCapacity=c.moveToFirst()&&(c.getLong(0)>=MAX_RECORDS||c.getLong(1)>=MAX_BYTES);
+        }
+    }
+    public boolean isAtCapacity() { return atCapacity; }
     private boolean forgotten(SQLiteDatabase db,Record r) {
-
-        if(scalar(db,"SELECT COUNT(*) FROM deleted_ranges WHERE account=? AND dialog=? AND min_date<=? AND max_date>=?",args(r.account,r.dialog,r.date,r.date))!=0)return true;
-        return scalar(db,"SELECT COUNT(*) FROM forgotten WHERE account=? AND dialog=? AND mid=?",args(r.account,r.dialog,r.id))!=0
-            || scalar(db,"SELECT COUNT(*) FROM cleared WHERE account=? AND dialog=? AND before_date>=?",args(r.account,r.dialog,r.date))!=0;
+        if(scalar(db,"SELECT EXISTS(SELECT 1 FROM deleted_ranges WHERE account=? AND dialog=? AND min_date<=? AND max_date>=?)",args(r.account,r.dialog,r.date,r.date))!=0)return true;
+        return scalar(db,"SELECT EXISTS(SELECT 1 FROM forgotten WHERE account=? AND dialog=? AND mid=?)",args(r.account,r.dialog,r.id))!=0
+            || scalar(db,"SELECT EXISTS(SELECT 1 FROM cleared WHERE account=? AND dialog=? AND before_date>=?)",args(r.account,r.dialog,r.date))!=0;
     }
     public synchronized boolean save(Record record) {
         validate(record);SQLiteDatabase db=getWritableDatabase();if(!current(record.account))return false;
-        if(forgotten(db,record)||scalar(db,"SELECT COUNT(*) FROM archive WHERE account=? AND dialog=? AND mid=?",args(record.account,record.dialog,record.id))!=0)return false;
-        long size=scalar(db,"SELECT bytes FROM archive_usage WHERE singleton=1",null);
-        if(scalar(db,"SELECT entries FROM archive_usage WHERE singleton=1",null)>=MAX_RECORDS||size+record.payload.length+record.text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>MAX_BYTES)
-            throw new ArchiveCapacityException();
+        if(forgotten(db,record)||scalar(db,"SELECT EXISTS(SELECT 1 FROM archive WHERE account=? AND dialog=? AND mid=?)",args(record.account,record.dialog,record.id))!=0)return false;
+        long entries=0,size=0;
+        try(Cursor c=db.rawQuery("SELECT entries,bytes FROM archive_usage WHERE singleton=1",null)){
+            if(c.moveToFirst()){entries=c.getLong(0);size=c.getLong(1);}
+        }
+        int added=record.payload.length+record.text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if(entries>=MAX_RECORDS||size+added>MAX_BYTES){atCapacity=true;throw new ArchiveCapacityException();}
         ContentValues v=new ContentValues();v.put("account",record.account);v.put("dialog",record.dialog);v.put("mid",record.id);v.put("date",record.date);
         v.put("captured",record.captured);v.put("text",record.text);v.put("payload",record.payload);
-        return db.insertOrThrow("archive",null,v)!=-1;
+        boolean inserted=db.insertOrThrow("archive",null,v)!=-1;
+        if(inserted)atCapacity=entries+1>=MAX_RECORDS||size+added>=MAX_BYTES;
+        return inserted;
     }
     public synchronized List<Record> records(long account) {
         List<Record> rows=new ArrayList<>();SQLiteDatabase db=getReadableDatabase();if(!current(account))return rows;
@@ -133,21 +156,94 @@ public final class LocalStateStore extends SQLiteOpenHelper {
         public final long account,dialog,captured;public final int id;public final String text;
         Preview(long a,long d,int i,long c,String t){account=a;dialog=d;id=i;captured=c;text=t;}
     }
+    public static final class Usage {
+        public final int accountEntries,totalEntries,maxEntries;
+        public final long accountBytes,totalBytes,maxBytes;
+        Usage(int ae,long ab,int te,long tb,int me,long mb){accountEntries=ae;accountBytes=ab;totalEntries=te;totalBytes=tb;maxEntries=me;maxBytes=mb;}
+    }
+    public static final class DialogUsage {
+        public final long dialog;public final int entries;public final long bytes;
+        DialogUsage(long d,int e,long b){dialog=d;entries=e;bytes=b;}
+    }
+    public synchronized Usage usage(long account) {
+        SQLiteDatabase db=getReadableDatabase();
+        int totalEntries=0;long totalBytes=0;
+        try(Cursor c=db.rawQuery("SELECT entries,bytes FROM archive_usage WHERE singleton=1",null)){
+            if(c.moveToFirst()){totalEntries=c.getInt(0);totalBytes=c.getLong(1);}
+        }
+        int accountEntries=0;long accountBytes=0;
+        if(current(account)){
+            try(Cursor c=db.rawQuery("SELECT COUNT(*),COALESCE(SUM(length(payload)+length(CAST(text AS BLOB))),0) FROM archive WHERE account=?",args(account))){
+                if(c.moveToFirst()){accountEntries=c.getInt(0);accountBytes=c.getLong(1);}
+            }
+        }
+        return new Usage(accountEntries,accountBytes,totalEntries,totalBytes,MAX_RECORDS,MAX_BYTES);
+    }
+    public synchronized List<DialogUsage> topDialogs(long account,int limit) {
+        List<DialogUsage> rows=new ArrayList<>();if(!current(account))return rows;
+        int safeLimit=Math.min(50,Math.max(1,limit));
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT dialog,COUNT(*),COALESCE(SUM(length(payload)+length(CAST(text AS BLOB))),0) FROM archive WHERE account=? GROUP BY dialog ORDER BY COUNT(*) DESC,dialog ASC LIMIT ?",new String[]{Long.toString(account),Integer.toString(safeLimit)})){
+            while(c.moveToNext())rows.add(new DialogUsage(c.getLong(0),c.getInt(1),c.getLong(2)));
+        }
+        return rows;
+    }
+    public synchronized int clearArchiveDialog(long account,long dialog) {
+        if(!current(account)||dialog==0)return 0;
+        SQLiteDatabase db=getWritableDatabase();
+        int deleted=db.delete("archive","account=? AND dialog=?",args(account,dialog));
+        refreshCapacity(db);
+        return deleted;
+    }
+    public synchronized int clearArchive(long account) {
+        if(!current(account))return 0;
+        SQLiteDatabase db=getWritableDatabase();
+        int deleted=db.delete("archive","account=?",args(account));
+        refreshCapacity(db);
+        return deleted;
+    }
     public synchronized List<Preview> browse(long account,String query,int offset,int limit){
         List<Preview> rows=new ArrayList<>();if(!current(account))return rows;
-        String q=query.toLowerCase(Locale.ROOT);int matched=0;
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT dialog,mid,captured,text FROM archive WHERE account=? ORDER BY captured DESC,mid DESC",args(account))){
+        int safeLimit=Math.min(100,Math.max(1,limit)),safeOffset=Math.max(0,offset);
+        String trimmed=query==null?"":query.trim();
+        SQLiteDatabase db=getReadableDatabase();
+        if(trimmed.isEmpty()){
+            try(Cursor c=db.rawQuery("SELECT dialog,mid,captured,text FROM archive WHERE account=? ORDER BY captured DESC,mid DESC LIMIT ? OFFSET ?",new String[]{Long.toString(account),Integer.toString(safeLimit),Integer.toString(safeOffset)})){
+                while(c.moveToNext())rows.add(new Preview(account,c.getLong(0),c.getInt(1),c.getLong(2),c.getString(3)));
+            }
+            return rows;
+        }
+        String q=trimmed.toLowerCase(Locale.ROOT);
+        boolean ascii=true;
+        for(int i=0;i<q.length();i++)if(q.charAt(i)>127){ascii=false;break;}
+        if(ascii){
+            StringBuilder like=new StringBuilder(q.length()+4);
+            like.append('%');
+            for(int i=0;i<q.length();i++){char ch=q.charAt(i);if(ch=='\\'||ch=='%'||ch=='_')like.append('\\');like.append(ch);}
+            like.append('%');
+            try(Cursor c=db.rawQuery("SELECT dialog,mid,captured,text FROM archive WHERE account=? AND LOWER(text) LIKE ? ESCAPE '\\' ORDER BY captured DESC,mid DESC LIMIT ? OFFSET ?",new String[]{Long.toString(account),like.toString(),Integer.toString(safeLimit),Integer.toString(safeOffset)})){
+                while(c.moveToNext())rows.add(new Preview(account,c.getLong(0),c.getInt(1),c.getLong(2),c.getString(3)));
+            }
+            return rows;
+        }
+        int matched=0;
+        try(Cursor c=db.rawQuery("SELECT dialog,mid,captured,text FROM archive WHERE account=? ORDER BY captured DESC,mid DESC",args(account))){
             while(c.moveToNext()){
                 String text=c.getString(3);if(!text.toLowerCase(Locale.ROOT).contains(q))continue;
-                if(matched++<offset)continue;
+                if(matched++<safeOffset)continue;
                 rows.add(new Preview(account,c.getLong(0),c.getInt(1),c.getLong(2),text));
-                if(rows.size()>=Math.min(100,Math.max(1,limit)))break;
+                if(rows.size()>=safeLimit)break;
             }
         }return rows;
     }
+    public synchronized boolean hasArchiveData() {
+        SQLiteDatabase db=getReadableDatabase();
+        for(String table:new String[]{"archive","forgotten","cleared","deleted_ranges"})
+            if(scalar(db,"SELECT EXISTS(SELECT 1 FROM "+table+" LIMIT 1)",null)!=0)return true;
+        return false;
+    }
     public synchronized boolean hasLocalData() {
         SQLiteDatabase db=getReadableDatabase();
-        for(String table:new String[]{"archive","positions","forgotten","cleared"})
+        for(String table:new String[]{"archive","positions","forgotten","cleared","deleted_ranges"})
             if(scalar(db,"SELECT EXISTS(SELECT 1 FROM "+table+" LIMIT 1)",null)!=0)return true;
         return false;
     }
@@ -159,14 +255,16 @@ public final class LocalStateStore extends SQLiteOpenHelper {
             db.delete("archive","account=? AND dialog=? AND date>=? AND date<=?",args(account,dialog,minDate,maxDate));
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
+        refreshCapacity(db);
     }
     public synchronized void forget(long account,long dialog,Collection<Integer> ids) {
-        if(account<=0||dialog==0)return;SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
+        if(account<=0||dialog==0||ids==null||ids.isEmpty())return;SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
         try {for(int id:ids)if(id>0){
             ContentValues v=new ContentValues();v.put("account",account);v.put("dialog",dialog);v.put("mid",id);
             db.insertWithOnConflict("forgotten",null,v,SQLiteDatabase.CONFLICT_IGNORE);
             db.delete("archive","account=? AND dialog=? AND mid=?",args(account,dialog,id));
         }db.setTransactionSuccessful();}finally{db.endTransaction();}
+        refreshCapacity(db);
     }
     public synchronized void clearDialog(long account,long dialog,int beforeDate) {
         if(account<=0||dialog==0)return;SQLiteDatabase db=getWritableDatabase();db.beginTransaction();
@@ -179,6 +277,7 @@ public final class LocalStateStore extends SQLiteOpenHelper {
             positions.keySet().removeIf(k->k.startsWith(account+":"+dialog+":"));
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
+        refreshCapacity(db);
     }
     /** Revoke immediately, including work already waiting on Telegram's storage queue. */
     public void revokeAccount(long account) {
@@ -198,6 +297,7 @@ public final class LocalStateStore extends SQLiteOpenHelper {
             for(String table:new String[]{"archive","positions","forgotten","cleared","deleted_ranges"})db.delete(table,"account=?",args(account));
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
+        refreshCapacity(db);
         positions.keySet().removeIf(k->k.startsWith(account+":"));
         if(!unblock)return;
         synchronized(sessionLock){
@@ -254,15 +354,19 @@ public final class LocalStateStore extends SQLiteOpenHelper {
                 throw new IllegalArgumentException("Not a supported archive for this account");
             if(!isCurrent(session))throw new IllegalStateException("Account unavailable");
             db.setTransactionSuccessful();return count;
-        }finally{db.endTransaction();}
+        }finally{
+            try{db.endTransaction();}
+            finally{try{reader.close();}catch(IOException ignored){}refreshCapacity(db);}
+        }
     }
     private static long number(String value) {
         if(value==null||!value.matches("-?[0-9]{1,19}"))throw new IllegalArgumentException("Invalid numeric identity");
         return Long.parseLong(value);
     }
-    public synchronized void exportBackup(OutputStream out,long account) throws Exception {
-        Session token=session(account);
+    public synchronized void exportBackup(OutputStream out,long account) throws Exception { exportBackup(out,session(account)); }
+    public synchronized void exportBackup(OutputStream out,Session token) throws Exception {
         if(!isCurrent(token))throw new IllegalStateException("Account unavailable");
+        long account=token.account;
         JsonWriter writer=new JsonWriter(new OutputStreamWriter(out,StandardCharsets.UTF_8));
         writer.beginObject().name("format").value("TeleVipArchive").name("version").value(1).name("messages").beginArray();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT dialog,mid,date,captured,text,payload FROM archive WHERE account=? ORDER BY captured DESC,mid DESC",args(account))){

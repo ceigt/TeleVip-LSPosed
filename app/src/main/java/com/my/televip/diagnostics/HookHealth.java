@@ -59,8 +59,10 @@ public final class HookHealth {
     }
 
     private static void add(Set<String> target, String value) {
-        if (target.size() >= MAX_LISTED) return;
-        target.add(value);
+        synchronized (target) {
+            if (target.size() >= MAX_LISTED) return;
+            target.add(value);
+        }
     }
 
     public static String report() {
@@ -76,9 +78,9 @@ public final class HookHealth {
     }
 
     private static void append(StringBuilder summary, String label, Set<String> values) {
-        if (values.isEmpty()) return;
-        summary.append("\n  ").append(label).append(": ");
         synchronized (values) {
+            if (values.isEmpty()) return;
+            summary.append("\n  ").append(label).append(": ");
             summary.append(join(values));
             if (values.size() >= MAX_LISTED) summary.append(", ...");
         }

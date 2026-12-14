@@ -75,8 +75,24 @@ public final class DexIndex {
     }
 
     private static byte[] readAll(InputStream in, long sizeHint) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(
-                sizeHint > 0 && sizeHint < Integer.MAX_VALUE ? (int) sizeHint : 1 << 20);
+        if (sizeHint > 0 && sizeHint <= Integer.MAX_VALUE) {
+            int expected = (int) sizeHint;
+            byte[] exact = new byte[expected];
+            int offset = 0;
+            while (offset < expected) {
+                int read = in.read(exact, offset, expected - offset);
+                if (read == -1) break;
+                offset += read;
+            }
+            if (offset == expected && in.read() == -1) return exact;
+            ByteArrayOutputStream out = new ByteArrayOutputStream(expected + 4096);
+            out.write(exact, 0, offset);
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            return out.toByteArray();
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 20);
         byte[] buffer = new byte[64 * 1024];
         int read;
         while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
@@ -138,10 +154,18 @@ public final class DexIndex {
         for (DexFile dex : dexFiles) {
             int[] protos = dex.findProtos(returnDescriptor, paramDescriptors);
             if (protos.length == 0) continue;
-            java.util.Set<Integer> wanted = new java.util.HashSet<>();
-            for (int p : protos) wanted.add(p);
-            for (int m = 0; m < dex.methodCount(); m++) {
-                if (wanted.contains(dex.methodProto(m))) owners.add(dex.methodClass(m));
+            if (protos.length == 1) {
+                int target = protos[0];
+                for (int m = 0; m < dex.methodCount(); m++) {
+                    if (dex.methodProto(m) == target) owners.add(dex.methodClass(m));
+                }
+            } else {
+                for (int m = 0; m < dex.methodCount(); m++) {
+                    int mp = dex.methodProto(m);
+                    for (int p : protos) {
+                        if (mp == p) { owners.add(dex.methodClass(m)); break; }
+                    }
+                }
             }
         }
         List<DexClass> result = new ArrayList<>();

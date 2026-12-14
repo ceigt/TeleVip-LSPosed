@@ -18,7 +18,7 @@ public abstract class XC_MethodHook {
         public Object getResult() { return result; }
         public void setResult(Object value) { result = value; throwable = null; returnEarly = true; }
         public Throwable getThrowable() { return throwable; }
-        public void setThrowable(Throwable value) { throwable = value; returnEarly = true; }
+        public void setThrowable(Throwable value) { result = null; throwable = value; returnEarly = true; }
         public boolean hasThrowable() { return throwable != null; }
         boolean isReturnEarly() { return returnEarly; }
         void setOriginalResult(Object value) { result = value; returnEarly = false; }

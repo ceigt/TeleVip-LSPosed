@@ -23,7 +23,7 @@ public class EnableSavingStories {
                             new BaseMethodHook() {
                                 @Override
                                 protected void beforeMethod(MethodHookParam param) {
-                                    if (ConfigManager.enableSavingStories.isEnable())
+                                    if (ConfigManager.enableSavingStories != null && ConfigManager.enableSavingStories.isEnable())
                                         param.setResult(true);
                                 }
                             });

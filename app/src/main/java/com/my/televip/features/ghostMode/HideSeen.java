@@ -195,8 +195,10 @@ public class HideSeen {
     private static void handleReadAfterSend(int account, long accountId, TLRPC.InputPeer peer) {
         if (!accountStillActive(account, accountId)
                 || !ConfigManager.hideSeen.isEnable() || !ConfigManager.markReadAfterSend.isEnable()) return;
+        long dialogId = getDialogId(peer);
+        if (dialogId == 0) return;
         MessagesStorage messagesStorage = MessagesStorage.getInstance(account);
-        getDialogMaxMessageId(messagesStorage, getDialogId(peer), messageId -> {
+        getDialogMaxMessageId(messagesStorage, dialogId, messageId -> {
             try {
                 if (accountStillActive(account, accountId))
                     markReadOnServer(account, accountId, messageId, peer);
@@ -277,20 +279,26 @@ public class HideSeen {
     }
 
     private static TLRPC.InputPeer extractPeerFromSendObject(Object object) {
+        if (object == null) return null;
+        boolean match;
         if (!ClientManager.isTgnetObfuscated()) {
-        String className = object.getClass().getName();
-        if (className.contains("TL_messages_sendMessage") ||
-                className.contains("TL_messages_sendMedia") ||
-                className.contains("TL_messages_sendMultiMedia"))
-            return new TLRPC.InputPeer(getPeer(object));
+            String className = object.getClass().getName();
+            match = className.contains("TL_messages_sendMessage") ||
+                    className.contains("TL_messages_sendMedia") ||
+                    className.contains("TL_messages_sendMultiMedia") ||
+                    className.contains("TL_messages_sendReaction") ||
+                    className.contains("TL_messages_sendPaidReaction");
         } else {
             Class<?> objectClass = object.getClass();
-            if (objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_MESSAGE))) ||
+            match = objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_MESSAGE))) ||
                     objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_MEDIA))) ||
-                            objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_MULTI_MEDIA))))
-                return new TLRPC.InputPeer(getPeer(object));
+                    objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_MULTI_MEDIA))) ||
+                    objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_REACTION))) ||
+                    objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_PAID_REACTION)));
         }
-        return null;
+        if (!match) return null;
+        Object peer = getPeer(object);
+        return peer == null ? null : new TLRPC.InputPeer(peer);
     }
 
     private static Object getPeer(Object msg) {
@@ -307,6 +315,7 @@ public class HideSeen {
                 msgName = "TLRPC$TL_messages_sendPaidReaction";
             if (objectClass.equals(ClassLoad.getClass(Obfuscate.getClassName(ClassNames.TL_MESSAGES_SEND_MULTI_MEDIA))))
                 msgName = "TLRPC$TL_messages_sendMultiMedia";
+            if (msgName == null) return null;
             return XposedHelpers.getObjectField(msg, Obfuscate.getFieldName(msgName, "peer"));
         } else {
             return XposedHelpers.getObjectField(msg, "peer");

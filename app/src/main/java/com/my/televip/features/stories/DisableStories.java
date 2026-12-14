@@ -10,13 +10,16 @@ import com.my.televip.logging.Logger;
 import com.my.televip.obfuscate.ArgsResolver;
 import com.my.televip.obfuscate.Obfuscate;
 
-import com.my.televip.compat.XposedBridge;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 
 public class DisableStories {
 
     public static volatile boolean isEnable = false;
+
+    private static boolean enabled() {
+        return ConfigManager.disableStories != null && ConfigManager.disableStories.isEnable();
+    }
 
     public static synchronized void init() {
         try (HookInstallation attempt = HookInstallation.begin()) {
@@ -26,14 +29,14 @@ public class DisableStories {
                     HMethod.hookMethod(ClassLoad.getClass(ClassNames.MESSAGES_CONTROLLER), "MessagesController", new String[]{"storiesEnabled", "storyEntitiesAllowed",}, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.disableStories.isEnable()) param.setResult(false);
+                            if (enabled()) param.setResult(false);
                         }
                     });
 
                     HMethod.hookMethod(ClassLoad.getClass(ClassNames.MESSAGES_CONTROLLER), Obfuscate.getMethodName("MessagesController", "storyEntitiesAllowed2"), ArgsResolver.merge("storyEntitiesAllowed", new Class[]{ClassLoad.getClass(ClassNames.TLRPC_USER)}, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.disableStories.isEnable()) param.setResult(false);
+                            if (enabled()) param.setResult(false);
                         }
                     }));
                 }
@@ -42,24 +45,29 @@ public class DisableStories {
                     Class<?> controller = ClassLoad.getClass(ClassNames.STORIES_CONTROLLER);
                     Class<?> peerStories = ClassLoad.getClass("org.telegram.tgnet.tl.TL_stories$PeerStories");
                     if (attempt.require(peerStories)) {
-                        Field visible = controller.getDeclaredField(Obfuscate.getFieldName("StoriesController", "dialogListStories"));
-                        Field hidden = controller.getDeclaredField(Obfuscate.getFieldName("StoriesController", "hiddenListStories"));
-                        StoryLists.validate(visible, hidden);
-                        Constructor<?> constructor = controller.getDeclaredConstructor(int.class);
-                        HMethod.hookMethod(constructor, new BaseMethodHook() {
-                            @Override protected void afterMethod(MethodHookParam param) throws Throwable {
-                                if (!param.hasThrowable()) {
-                                    StoryLists.install(param.thisObject, visible, hidden, peerStories,
-                                            () -> ConfigManager.disableStories.isEnable());
-                                    Logger.l("Story presentation lists filtered");
+                        try {
+                            Field visible = controller.getDeclaredField(Obfuscate.getFieldName("StoriesController", "dialogListStories"));
+                            Field hidden = controller.getDeclaredField(Obfuscate.getFieldName("StoriesController", "hiddenListStories"));
+                            StoryLists.validate(visible, hidden);
+                            Constructor<?> constructor = controller.getDeclaredConstructor(int.class);
+                            HMethod.hookMethod(constructor, new BaseMethodHook() {
+                                @Override protected void afterMethod(MethodHookParam param) throws Throwable {
+                                    if (!param.hasThrowable()) {
+                                        StoryLists.install(param.thisObject, visible, hidden, peerStories,
+                                                DisableStories::enabled);
+                                        Logger.l("Story presentation lists filtered");
+                                    }
                                 }
-                            }
-                        });
+                            });
+                        } catch (Throwable listError) {
+                            HookInstallation.failure();
+                            Logger.e(listError);
+                        }
                     }
-                    XposedBridge.hookAllMethods(ClassLoad.getClass(ClassNames.STORIES_CONTROLLER), Obfuscate.getMethodName("StoriesController", "hasStories"), new BaseMethodHook() {
+                    HMethod.hookMethod(controller, Obfuscate.getMethodName("StoriesController", "hasStories"), long.class, new BaseMethodHook() {
                         @Override
                         protected void beforeMethod(MethodHookParam param) {
-                            if (ConfigManager.disableStories.isEnable())
+                            if (enabled())
                                 param.setResult(false);
                         }
                     });

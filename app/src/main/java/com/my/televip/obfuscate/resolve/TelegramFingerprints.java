@@ -27,7 +27,7 @@ import java.util.Map;
  */
 public final class TelegramFingerprints {
 
-    public static final int VERSION = 38;
+    public static final int VERSION = 39;
 
     private TelegramFingerprints() {
     }
@@ -194,6 +194,8 @@ public final class TelegramFingerprints {
         o.put("TL_stories$TL_storyItem", "org.telegram.tgnet.tl.TL_stories$TL_storyItem");
         o.put("TLRPC$TL_channel", "org.telegram.tgnet.TLRPC$TL_channel");
         o.put("TLRPC$TL_message", "org.telegram.tgnet.TLRPC$TL_message");
+        o.put("TLRPC$TL_messageEmpty", "org.telegram.tgnet.TLRPC$TL_messageEmpty");
+        o.put("TLRPC$TL_messageService", "org.telegram.tgnet.TLRPC$TL_messageService");
         o.put("TLRPC$TL_documentAttributeAudio", "org.telegram.tgnet.TLRPC$TL_documentAttributeAudio");
         o.put("TLRPC$DocumentAttribute", "org.telegram.tgnet.TLRPC$DocumentAttribute");
         o.put("TL_stories$TL_stories_incrementStoryViews", "org.telegram.tgnet.tl.TL_stories$TL_stories_incrementStoryViews");
@@ -220,7 +222,7 @@ public final class TelegramFingerprints {
     }
 
     /** A TL class, by the constructor id it writes (see {@link Classes#serializingConstant}). */
-    private static Symbol tl(String name, long constructor) {
+    private static Symbol tl(String name, int constructor) {
         return cls(name).from(serializingConstant(constructor));
     }
 
@@ -471,9 +473,9 @@ public final class TelegramFingerprints {
         s.add(cls("org.telegram.tgnet.tl.TL_account$updateStatus").from(serializingConstant(1713919532)));
         // The requests that fetch ads: messages.getSponsoredMessages, contacts.getSponsoredPeers and
         // help.getPromoData.
-        s.add(tl("org.telegram.tgnet.TLRPC$TL_messages_sponsoredMessagesEmpty", 0x1839490fL));
-        s.add(tl("org.telegram.tgnet.TLRPC$TL_contacts_sponsoredPeersEmpty", 0xea32b4b1L));
-        s.add(tl("org.telegram.tgnet.TLRPC$TL_help_promoDataEmpty", 0x98f6ac75L));
+        s.add(tl("org.telegram.tgnet.TLRPC$TL_messages_sponsoredMessagesEmpty", 0x1839490f));
+        s.add(tl("org.telegram.tgnet.TLRPC$TL_contacts_sponsoredPeersEmpty", 0xea32b4b1));
+        s.add(tl("org.telegram.tgnet.TLRPC$TL_help_promoDataEmpty", 0x98f6ac75));
         s.add(field("TLRPC$TL_help_promoDataEmpty", "expires").type("int").isStatic(false).onlyOneOfType());
         s.add(cls("org.telegram.tgnet.TLRPC$TL_messages_getSponsoredMessages").from(serializingConstant(0x3d6ce850)));
         s.add(cls("org.telegram.tgnet.TLRPC$TL_contacts_getSponsoredPeers").from(serializingConstant(0xb6c8c393)));
@@ -596,8 +598,6 @@ public final class TelegramFingerprints {
         s.add(field("TL_update$TL_updateDeleteChannelMessages", "messages")
                 .type("java.util.ArrayList").onlyOneOfType());
         s.add(field("TL_update$TL_updateDeleteMessages", "messages").type("java.util.ArrayList").onlyOneOfType());
-        s.add(field("MessagesController", "dialogMessage").type("androidx.collection.LongSparseArray")
-                .readBy("MessagesController#markDialogMessageAsDeleted", 0));
         s.add(method("SQLiteCursor", "byteBufferValue").sig("org.telegram.tgnet.NativeByteBuffer", "int"));
         // Calls the statement's dispose, or its finalizeQuery where R8 inlined dispose.
         s.add(method("SQLiteCursor", "dispose").sig("void").where(callCount(1),
@@ -1402,7 +1402,6 @@ public final class TelegramFingerprints {
                 .where(string("diditem")));
         s.add(method("FastDateFormat","getPattern").named("getPattern").isStatic(false).sig("java.lang.String"));
         s.add(method("TLObject","getObjectSize").named("getObjectSize").isStatic(false).sig("int"));
-        s.add(method("TLRPC$Message","readAttachPath").named("readAttachPath").isStatic(false).sig("void","org.telegram.tgnet.InputSerializedData","long"));
         s.add(method("TLRPC$TL_messageEmpty","serializeToStream").sig("void","org.telegram.tgnet.OutputSerializedData"));
         s.add(method("TLRPC$TL_messageService","serializeToStream").sig("void","org.telegram.tgnet.OutputSerializedData"));
         s.add(method("MessagesController", "deleteMessagesRange").named("deleteMessagesRange").narrowedParameters().isStatic(false).sig("void","long","long","int","int","boolean","java.lang.Runnable"));

@@ -47,8 +47,7 @@ public class HMethod {
     public static boolean hookMethod(Executable method, BaseMethodHook callback) {
         try {
             if (method != null) {
-                XposedBridge.hookMethod(method, callback);
-                HookHealth.resolved();
+                if (XposedBridge.hookMethod(method, callback)) HookHealth.resolved();
                 return true;
             }
         } catch (Throwable t) {

@@ -2,38 +2,46 @@ package com.my.televip.compat;
 
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Deterministic reflection lookup. Hook lookup is exact; invocation rejects ambiguous overloads. */
 public final class ReflectionLookup {
     private ReflectionLookup() {}
     private static final int LIMIT = 1024;
-    private static final Map<Key, AccessibleObject> CACHE = new LinkedHashMap<Key, AccessibleObject>(128, .75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<Key, AccessibleObject> entry) { return size() > LIMIT; }
-    };
+    private static final Class<?>[] EMPTY_TYPES = new Class<?>[0];
+    private static final Map<Key, AccessibleObject> CACHE = new ConcurrentHashMap<>(128);
     private static final class Key {
         final Class<?> owner;
         final String name;
         final Class<?>[] types;
         final int mode;
+        final int hash;
         Key(Class<?> owner, String name, Class<?>[] types, int mode) {
             this.owner = Objects.requireNonNull(owner); this.name = Objects.requireNonNull(name);
-            this.types = types.clone(); this.mode = mode;
+            this.types = types; this.mode = mode;
+            int h = owner.hashCode();
+            h = 31 * h + name.hashCode();
+            h = 31 * h + mode;
+            h = 31 * h + Arrays.hashCode(types);
+            this.hash = h;
         }
         @Override public boolean equals(Object other) {
+            if (this == other) return true;
             if (!(other instanceof Key)) return false;
             Key k = (Key) other;
-            return owner == k.owner && mode == k.mode && name.equals(k.name) && Arrays.equals(types, k.types);
+            return hash == k.hash && owner == k.owner && mode == k.mode && name.equals(k.name) && Arrays.equals(types, k.types);
         }
-        @Override public int hashCode() { return Objects.hash(owner, name, mode, Arrays.hashCode(types)); }
+        @Override public int hashCode() { return hash; }
     }
-    private static AccessibleObject cached(Key key) { synchronized (CACHE) { return CACHE.get(key); } }
+    private static AccessibleObject cached(Key key) { return CACHE.get(key); }
     private static <T extends AccessibleObject> T remember(Key key, T result) {
         result.setAccessible(true);
-        synchronized (CACHE) { CACHE.put(key, result); }
+        if (CACHE.size() >= LIMIT) CACHE.clear();
+        CACHE.putIfAbsent(key, result);
         return result;
     }
     public static Field field(Class<?> owner, String name) {
-        Key key = new Key(owner, name, new Class<?>[0], 0);
+        Key key = new Key(owner, name, EMPTY_TYPES, 0);
         Field hit = (Field) cached(key); if (hit != null) return hit;
         for (Class<?> c = owner; c != null; c = c.getSuperclass()) {
             try { return remember(key, c.getDeclaredField(name)); }
@@ -43,7 +51,8 @@ public final class ReflectionLookup {
     }
     public static Method exactMethod(Class<?> owner, String name, Class<?>... types) throws NoSuchMethodException {
         for (Class<?> type : types) if (type == null) throw new NoSuchMethodException("Unresolved parameter: " + name);
-        Key key = new Key(owner, name, types, 1);
+        Class<?>[] keyTypes = types.length == 0 ? EMPTY_TYPES : types.clone();
+        Key key = new Key(owner, name, keyTypes, 1);
         Method hit = (Method) cached(key); if (hit != null) return hit;
         for (Class<?> c = owner; c != null; c = c.getSuperclass()) {
             try { return remember(key, c.getDeclaredMethod(name, types)); }
@@ -78,6 +87,7 @@ public final class ReflectionLookup {
         return remember(key, choose(Arrays.asList(owner.getDeclaredConstructors()), args, owner.getName()));
     }
     private static Class<?>[] types(Object[] args) {
+        if (args.length == 0) return EMPTY_TYPES;
         Class<?>[] result = new Class<?>[args.length];
         for (int i = 0; i < args.length; i++) result[i] = args[i] == null ? null : args[i].getClass();
         return result;
@@ -109,9 +119,17 @@ public final class ReflectionLookup {
             if (value == null) { if (p.isPrimitive()) return -1; }
             else if (p.isPrimitive()) {
                 Class<?> from = primitive(value.getClass());
-                if (from == null || !widens(from, p)) return -1;
-                phase = 1;
-            } else if (!p.isInstance(value)) return -1;
+                if (from == null) return -1;
+                if (from == p) phase = Math.max(phase, 1);
+                else if (widens(from, p)) phase = 2;
+                else return -1;
+            } else if (p == value.getClass()) {
+                // exact class match keeps current phase
+            } else if (p.isInstance(value)) {
+                phase = 2;
+            } else {
+                return -1;
+            }
         }
         return phase;
     }
@@ -126,7 +144,7 @@ public final class ReflectionLookup {
         return strict;
     }
     private static <T extends Executable> T choose(List<T> all, Object[] args, String label) {
-        List<T> applicable = new ArrayList<>(); int bestPhase = 2;
+        List<T> applicable = new ArrayList<>(); int bestPhase = 3;
         for (T candidate : all) {
             int p = phase(candidate.getParameterTypes(), args);
             if (p < 0 || p > bestPhase) continue;

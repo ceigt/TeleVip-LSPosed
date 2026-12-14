@@ -65,6 +65,10 @@ public class ClientManager {
         }
     }
 
+    private static final Client[] VALUES = Client.values();
+    private static volatile String cachedPkg;
+    private static volatile Client cachedClient;
+
     public static boolean is(Client client) {
 
         return is(client, Utils.pkgName);
@@ -78,15 +82,19 @@ public class ClientManager {
     }
 
     public static Client getCurrent() {
-
-        for (Client client : Client.values()) {
-
-            if (client.hasPackage(Utils.pkgName))
-                return client;
-
+        String pkg = Utils.pkgName;
+        if (pkg == null) return null;
+        if (pkg.equals(cachedPkg)) return cachedClient;
+        Client resolved = null;
+        for (Client client : VALUES) {
+            if (client.hasPackage(pkg)) {
+                resolved = client;
+                break;
+            }
         }
-
-        return null;
+        cachedClient = resolved;
+        cachedPkg = pkg;
+        return resolved;
     }
 
     public static boolean isTgnetObfuscated() {
@@ -100,7 +108,7 @@ public class ClientManager {
 
     public static boolean containsPackage(String pkg, ClassLoader classLoader) {
 
-        for (Client client : Client.values()) {
+        for (Client client : VALUES) {
 
             if (client.hasPackage(pkg))
                 return true;

@@ -17,13 +17,13 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collections;
-import java.util.Set;
+import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class MutualContacts {
     private static volatile boolean installed;
     private static final String TAG = "TeleVip.MutualContact";
-    private static final Set<Object> contacts = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Map<Object, TextView> contacts = Collections.synchronizedMap(new WeakHashMap<>());
     private MutualContacts() {}
 
     public static synchronized void init() {
@@ -39,16 +39,17 @@ public final class MutualContacts {
                 constructors++;
                 HMethod.hookMethod(constructor, new BaseMethodHook() {
                     @Override protected void afterMethod(MethodHookParam call) {
-                        if ((int) call.args[1] == 58 && (int) call.args[2] == 1) contacts.add(call.thisObject);
+                        if ((int) call.args[1] == 58 && (int) call.args[2] == 1) contacts.put(call.thisObject, null);
                     }
                 });
             }
             if (constructors != 1) throw new NoSuchMethodException("Contact cell constructor");
             HMethod.hookMethod(Host.method("UserCell", "update", 1), new BaseMethodHook() {
                 @Override protected void afterMethod(MethodHookParam call) throws Exception {
-                    if (!contacts.contains(call.thisObject)) return;
+                    if (!contacts.containsKey(call.thisObject)) return;
                     FrameLayout view = (FrameLayout) call.thisObject;
-                    TextView badge = view.findViewWithTag(TAG);
+                    TextView badge = contacts.get(view);
+                    if (badge == null) badge = view.findViewWithTag(TAG);
                     Object object = current.invoke(view);
                     boolean shown = Host.enabled(ConfigManager.mutualContacts) && user.isInstance(object)
                             && mutual.getBoolean(object);
@@ -68,7 +69,8 @@ public final class MutualContacts {
                         view.addView(badge, layout);
                     }
                     if (badge != null) {
-                        badge.setTextColor(ThemeColors.getTextColor());
+                        contacts.put(view, badge);
+                        if (shown) badge.setTextColor(ThemeColors.getTextColor());
                         badge.setVisibility(shown ? View.VISIBLE : View.GONE);
                     }
                 }

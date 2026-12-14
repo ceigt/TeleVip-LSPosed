@@ -16,6 +16,7 @@ public class ConfigItem {
     private String value;
     private boolean restartRequired;
     private volatile boolean enable;
+    private volatile int customCalendar = -1;
     private Runnable runnable;
     private List<ConfigItem> children;
 
@@ -83,10 +84,18 @@ public class ConfigItem {
         ConfigPreferences.putBoolean(key, value);
     }
 
-    public int getCustomCalendar() { return ConfigPreferences.getInt(key+"Int"); }
+    public int getCustomCalendar() {
+        int cached = customCalendar;
+        if (cached < 0) {
+            cached = ConfigPreferences.getInt(key + "Int");
+            customCalendar = cached;
+        }
+        return cached;
+    }
 
     public void setCustomCalendar(int value) {
-        ConfigPreferences.putInt(key+"Int", value);
+        customCalendar = value;
+        ConfigPreferences.putInt(key + "Int", value);
     }
 
     public void run() {

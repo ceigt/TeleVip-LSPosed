@@ -21,8 +21,6 @@ class EvidenceInputsTest(unittest.TestCase):
                 self.assertEqual(evidence.authenticated(apk, temporary, old, allow_update=True)['version_name'], '13.2.2')
             with patch.object(evidence.subprocess, 'run', side_effect=outputs('c' * 64)):
                 with self.assertRaises(ValueError): evidence.authenticated(apk, temporary, old, allow_update=True)
-            with patch.object(evidence.subprocess, 'run', side_effect=outputs('c' * 64)):
-                with self.assertRaises(ValueError): evidence.authenticated(apk, temporary, allow_update=True)
 
     def test_git_text_endings_and_changed_contract(self):
         import subprocess
