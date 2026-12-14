@@ -68,6 +68,7 @@ public final class SaveEditsHistory {
 
     public static synchronized void init() {
         initAccountCleanup();
+        boolean alreadyComplete = menuHook && clickHook && storageHook && localStorageHook && cleanupHook;
         if (!menuHook) menuHook = HMethod.hookMethod(ClassLoad.getClass(ClassNames.CHAT_ACTIVITY),
                 Obfuscate.getMethodName("ChatActivity", "fillMessageMenu"),
                 ArgsResolver.merge("fillMessageMenu", new Class[]{ClassLoad.getClass(ClassNames.MESSAGE_OBJECT),
@@ -189,8 +190,10 @@ public final class SaveEditsHistory {
                     }
                 });
         isEnable = menuHook && clickHook && storageHook && localStorageHook && cleanupHook;
-        Logger.l("History hooks: menu=" + menuHook + ", click=" + clickHook
-                + ", storage=" + storageHook + ", local="+localStorageHook+", logout=" + cleanupHook);
+        if (!alreadyComplete || !isEnable) {
+            Logger.l("History hooks: menu=" + menuHook + ", click=" + clickHook
+                    + ", storage=" + storageHook + ", local="+localStorageHook+", logout=" + cleanupHook);
+        }
     }
 
     private static boolean isEphemeral(long dialogId, TLRPC.Message message) {

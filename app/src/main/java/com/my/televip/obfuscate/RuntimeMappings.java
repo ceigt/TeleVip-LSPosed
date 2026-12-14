@@ -101,8 +101,12 @@ public final class RuntimeMappings {
                         try {
                             write(cache, mapping.serialize());
                             File[] files = dir.listFiles();
-                            if (files != null) for (File old : files)
-                                if (!old.equals(cache) && old.getName().startsWith("mapping-") && old.getName().endsWith(".txt")) old.delete();
+                            if (files != null) for (File old : files) {
+                                String n = old.getName();
+                                if ((!old.equals(cache) && n.startsWith("mapping-") && n.endsWith(".txt"))
+                                        || (!old.equals(sidecar) && n.startsWith("fast-v1-f") && n.endsWith(".txt")))
+                                    old.delete();
+                            }
                         } catch (IOException failure) { Logger.w("Compatibility cache write failed: " + failure); }
                     }
                 }

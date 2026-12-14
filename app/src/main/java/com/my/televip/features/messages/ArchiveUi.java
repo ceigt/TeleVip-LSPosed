@@ -213,11 +213,13 @@ public final class ArchiveUi {
     }
     public static void show(Activity activity){
         long account=selected();LocalStateStore.Session token=LocalData.store().session(account);
+        boolean dark=(activity.getResources().getConfiguration().uiMode&Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES;
         Context ui=themed(activity);
         int pad=(int)(12*activity.getResources().getDisplayMetrics().density+0.5f);
         LinearLayout outer=new LinearLayout(ui);outer.setOrientation(LinearLayout.VERTICAL);outer.setPadding(pad,pad/2,pad,0);
         TextView notice=new TextView(ui);notice.setText(Translator.get("ArchiveViewerNotice"));outer.addView(notice);
         TextView usageView=new TextView(ui);usageView.setTextSize(12);usageView.setPadding(0,pad/3,0,pad/3);outer.addView(usageView);
+        final android.content.res.ColorStateList defaultColor=usageView.getTextColors();
         EditText search=new EditText(ui);search.setSingleLine(true);search.setHint(Translator.get("SearchArchive"));outer.addView(search);
         ScrollView scroll=new ScrollView(ui);LinearLayout list=new LinearLayout(ui);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout navigation=new LinearLayout(ui);Button previous=new Button(ui),next=new Button(ui);
@@ -239,7 +241,8 @@ public final class ArchiveUi {
                         if(generation!=revision[0]||!box.isShowing()||!valid(activity,account,token))return;
                         boolean full=usage.totalEntries>=usage.maxEntries||usage.totalBytes>=usage.maxBytes;
                         usageView.setText(Translator.get("ArchiveUsage",usage.accountEntries,formatMiB(usage.accountBytes),usage.totalEntries,usage.maxEntries,formatMiB(usage.totalBytes),formatMiB(usage.maxBytes)));
-                        if(full)usageView.setTextColor(0xffba1a1a);
+                        if(full)usageView.setTextColor(dark?0xffffb4ab:0xffba1a1a);
+                        else usageView.setTextColor(defaultColor);
                         list.removeAllViews();previous.setEnabled(offset>0);next.setEnabled(rows.size()>50);
                         if(rows.isEmpty()){TextView empty=new TextView(ui);empty.setText(Translator.get("ArchiveEmpty"));list.addView(empty);}
                         java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault());
@@ -279,12 +282,15 @@ public final class ArchiveUi {
                     panel.addView(summary);
                     if(!top.isEmpty()){
                         TextView hdr=new TextView(ui);hdr.setPadding(0,pad/2,0,pad/4);hdr.setText(Translator.get("ArchiveTopDialogs"));panel.addView(hdr);
+                    }else{
+                        TextView empty=new TextView(ui);empty.setPadding(0,pad/2,0,pad/4);empty.setText(Translator.get("ArchiveEmpty"));panel.addView(empty);
                     }
                     ScrollView scroll=new ScrollView(ui);LinearLayout list=new LinearLayout(ui);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
                     panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-                    AlertDialog dialog=new AlertDialog.Builder(ui).setTitle(Translator.get("ArchiveManage")).setView(panel)
-                            .setNeutralButton(Translator.get("ClearAccountArchive"),null)
-                            .setPositiveButton(android.R.string.ok,null).create();
+                    AlertDialog.Builder builder=new AlertDialog.Builder(ui).setTitle(Translator.get("ArchiveManage")).setView(panel)
+                            .setPositiveButton(android.R.string.ok,null);
+                    if(usage.accountEntries>0)builder.setNeutralButton(Translator.get("ClearAccountArchive"),null);
+                    AlertDialog dialog=builder.create();
                     for(LocalStateStore.DialogUsage d:top){
                         Button btn=new Button(ui);btn.setAllCaps(false);
                         btn.setText(Translator.get("ClearDialogArchive",d.dialog,d.entries,formatMiB(d.bytes)));

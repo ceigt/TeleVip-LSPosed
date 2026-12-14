@@ -12,10 +12,12 @@ import com.my.televip.obfuscate.Obfuscate;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class DisableStories {
 
     public static volatile boolean isEnable = false;
+    private static final AtomicBoolean loggedFiltered = new AtomicBoolean();
 
     private static boolean enabled() {
         return ConfigManager.disableStories != null && ConfigManager.disableStories.isEnable();
@@ -55,7 +57,7 @@ public class DisableStories {
                                     if (!param.hasThrowable()) {
                                         StoryLists.install(param.thisObject, visible, hidden, peerStories,
                                                 DisableStories::enabled);
-                                        Logger.l("Story presentation lists filtered");
+                                        if (loggedFiltered.compareAndSet(false, true)) Logger.l("Story presentation lists filtered");
                                     }
                                 }
                             });

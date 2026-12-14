@@ -41,7 +41,25 @@ public final class SettingsFallback {
             Context ui = new ContextThemeWrapper(activity, dark
                     ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                     : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert);
-            LinearLayout outer = new LinearLayout(ui);
+            final TextView issue = new TextView(ui);
+            final int issuePad = dp(activity, 16);
+            issue.setTextColor(dark ? 0xffffb4ab : 0xffba1a1a);
+            issue.setPadding(issuePad, issuePad / 2, issuePad, issuePad / 2);
+            final Runnable syncIssue = () -> {
+                String code = com.my.televip.features.messages.LocalData.lastIssue;
+                if (code != null) {
+                    issue.setText(Translator.get(code));
+                    issue.setVisibility(View.VISIBLE);
+                } else {
+                    issue.setVisibility(View.GONE);
+                }
+            };
+            LinearLayout outer = new LinearLayout(ui) {
+                @Override public void onWindowFocusChanged(boolean hasFocus) {
+                    super.onWindowFocusChanged(hasFocus);
+                    if (hasFocus) syncIssue.run();
+                }
+            };
             outer.setOrientation(LinearLayout.VERTICAL);
             EditText search = new EditText(ui);
             search.setSingleLine(true);
@@ -70,13 +88,8 @@ public final class SettingsFallback {
                 warning.setPadding(pad, pad / 2, pad, pad / 2);
                 outer.addView(warning);
             }
-            if (com.my.televip.features.messages.LocalData.lastIssue != null) {
-                TextView issue = new TextView(ui);
-                issue.setText(Translator.get(com.my.televip.features.messages.LocalData.lastIssue));
-                issue.setTextColor(dark ? 0xffffb4ab : 0xffba1a1a);
-                issue.setPadding(pad, pad / 2, pad, pad / 2);
-                outer.addView(issue);
-            }
+            syncIssue.run();
+            outer.addView(issue);
             final int[] lastCategory = {-1};
             final String[] lastQuery = {null};
             Runnable render = () -> {
