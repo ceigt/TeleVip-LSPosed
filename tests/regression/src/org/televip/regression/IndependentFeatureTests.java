@@ -124,8 +124,12 @@ final class IndependentFeatureTests {
             catch(android.os.OperationCanceledException expected){checks++;}
             LocalStateStore.Usage before=empty.usage(101);
             check(empty.usage(101)==before&&before.accountEntries==2,"pagination totals not reused");
-            check(empty.save(new LocalStateStore.Record(101,-21,7,100,1001,"",new byte[512])),
-                    "new dialog insert failed");
+            // The backup above already contained (-21, 7). Account cleanup must block it
+            // even when its payload changes, but a new ID must count toward usage.
+            check(!empty.save(new LocalStateStore.Record(101,-21,7,100,1001,"",new byte[512])),
+                    "account cleanup accepted a late copy of a removed message");
+            check(empty.save(new LocalStateStore.Record(101,-21,8,100,1001,"",new byte[512])),
+                    "new message in cleared dialog was rejected");
             check(empty.usage(101).accountBytes==before.accountBytes+512&&empty.usage(101).accountEntries==3,
                     "capture left stale usage");
             check(empty.topDialogs(101,1).get(0).dialog==-21,"largest dialog excluded by message count");
