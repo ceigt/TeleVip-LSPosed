@@ -26,7 +26,17 @@ jobs:
         run: |
           set -euo pipefail
           sudo chown "$(id -u)" /dev/kvm
-          echo no | avdmanager create avd --name regression --package 'system-images;android-36;google_apis;x86_64'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name regression --device pixel_6 --path "$ANDROID_AVD_HOME/regression.avd" \
+            --package 'system-images;android-36;google_apis;x86_64' <<< no
+          test -s "$ANDROID_AVD_HOME/regression.avd/config.ini"
+          # Some cmdline-tools write the index under a different default than the emulator.
+          if [[ ! -s "$ANDROID_AVD_HOME/regression.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/regression.avd\ntarget=android-36\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/regression.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx regression
           "$ANDROID_HOME/emulator/emulator" -avd regression -no-window -no-snapshot -noaudio -no-boot-anim \
             -gpu swiftshader_indirect -port 5554 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
