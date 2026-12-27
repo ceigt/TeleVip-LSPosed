@@ -138,8 +138,11 @@ public final class AutoMuteNewChats {
                     Object cid=field(chat,"TLRPC$Chat","id");
                     if(!(cid instanceof Number))continue;
                     long id=((Number)cid).longValue();
-                    if(id>0&&(target==0||target==-id)&&!Boolean.TRUE.equals(field(chat,"TLRPC$Chat","left")))dialogs.add(-id);
+                    if(id>0&&(target==0||target==-id)&&Boolean.FALSE.equals(field(chat,"TLRPC$Chat","left")))dialogs.add(-id);
                 }
+                // An invite hash does not identify a chat. With several candidates, only
+                // the independent membership update can tell us which one we joined.
+                if (target == 0 && dialogs.size() != 1) return;
             }
             AndroidUtilities.runOnUIThread(()->{for(long dialog:dialogs)mute(slot,account,dialog);});
         }

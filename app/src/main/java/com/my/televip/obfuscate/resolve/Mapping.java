@@ -1,5 +1,7 @@
 package com.my.televip.obfuscate.resolve;
 
+import java.nio.charset.StandardCharsets;
+import java.util.zip.CRC32;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -68,8 +70,17 @@ public final class Mapping {
      * One entry per line: {@code C|F|M <tab> key <tab> value}. Deliberately trivial, so a cached
      * mapping can be read back without a JSON library and inspected by eye when something is off.
      */
+    private static final String HEADER = "TELEVIP_MAPPING_2:";
+
+    // Detect damaged caches, including a truncation exactly between two valid rows.
+    private static String header(String body) {
+        CRC32 checksum = new CRC32();
+        checksum.update(body.getBytes(StandardCharsets.UTF_8));
+        return HEADER + Long.toHexString(checksum.getValue());
+    }
+
     public String serialize() {
-        StringBuilder sb = new StringBuilder("TELEVIP_MAPPING_1\n");
+        StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> e : classes.entrySet()) line(sb, 'C', e);
         for (Map.Entry<String, String> e : fields.entrySet()) line(sb, 'F', e);
         for (Map.Entry<String, String> e : methods.entrySet()) line(sb, 'M', e);
@@ -77,7 +88,8 @@ public final class Mapping {
             sb.append('P').append('\t').append(e.getKey()).append('\t')
                     .append(String.join(",", e.getValue())).append('\n');
         }
-        return sb.toString();
+        String body = sb.toString();
+        return header(body) + "\n" + body;
     }
 
     private static void line(StringBuilder sb, char kind, Map.Entry<String, String> e) {
@@ -85,10 +97,13 @@ public final class Mapping {
     }
 
     public static Mapping deserialize(String text) {
-        if (!text.startsWith("TELEVIP_MAPPING_1\n") || !text.endsWith("\n")) throw new IllegalArgumentException("Invalid mapping cache");
+        int boundary = text.indexOf('\n');
+        if (!text.startsWith(HEADER) || boundary < 0 || !text.endsWith("\n"))
+            throw new IllegalArgumentException("Invalid mapping cache");
+        String body = text.substring(boundary + 1);
+        if (!header(body).equals(text.substring(0, boundary)))
+            throw new IllegalArgumentException("Mapping checksum mismatch");
         Mapping mapping = new Mapping();
-        String body = text.substring("TELEVIP_MAPPING_1\n".length());
-        if (body.isEmpty()) return mapping;
         for (String line : body.split("\n")) {
             if (line.isEmpty()) continue;
             String[] parts = line.split("\t", -1);
@@ -104,6 +119,7 @@ public final class Mapping {
                 default: throw new IllegalArgumentException("Unknown mapping row");
             }
         }
+        if (mapping.size() == 0) throw new IllegalArgumentException("Empty mapping cache");
         return mapping;
     }
 }

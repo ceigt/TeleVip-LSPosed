@@ -13,8 +13,6 @@ import com.my.televip.obfuscate.Obfuscate;
 public class DisableNumberRounding {
 
     public static volatile boolean isEnable = false;
-    private static volatile int numberArgIdx = -1;
-    private static volatile int roundedArgIdx = -1;
 
     private static boolean enabled() {
         return ConfigManager.disableNumberRounding != null && ConfigManager.disableNumberRounding.isEnable();
@@ -31,32 +29,15 @@ public class DisableNumberRounding {
                                 protected void beforeMethod(MethodHookParam param) {
                                     if (!enabled()) return;
                                     Object[] args = param.args;
-                                    if (args == null) return;
-                                    int nIdx = numberArgIdx;
-                                    int rIdx = roundedArgIdx;
-                                    int number = 0;
-                                    int[] rounded = null;
-                                    if (nIdx >= 0 && nIdx < args.length && args[nIdx] instanceof Integer) {
-                                        number = (Integer) args[nIdx];
-                                        if (rIdx >= 0 && rIdx < args.length && args[rIdx] instanceof int[]) {
-                                            rounded = (int[]) args[rIdx];
-                                        }
-                                    } else {
-                                        for (int i = 0; i < args.length; i++) {
-                                            Object arg = args[i];
-                                            if (arg instanceof int[]) {
-                                                rounded = (int[]) arg;
-                                                rIdx = i;
-                                            } else if (arg instanceof Integer) {
-                                                number = (Integer) arg;
-                                                nIdx = i;
-                                            }
-                                        }
-                                        numberArgIdx = nIdx;
-                                        roundedArgIdx = rIdx;
-                                    }
-                                    if (rounded != null && rounded.length > 0) {
-                                        rounded[0] = number;
+                                    if (args == null || args.length != 2) return;
+                                    // R8 can swap the arguments. A null output on one call says
+                                    // nothing about whether the next caller needs the output.
+                                    int index = args[0] instanceof Integer ? 0 : 1;
+                                    if (!(args[index] instanceof Integer)) return;
+                                    int number = (Integer) args[index];
+                                    Object output = args[1 - index];
+                                    if (output instanceof int[] && ((int[]) output).length > 0) {
+                                        ((int[]) output)[0] = number;
                                     }
                                     param.setResult(String.valueOf(number));
                                 }

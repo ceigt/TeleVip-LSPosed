@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.net.Uri;
+import android.os.CancellationSignal;
+import android.os.OperationCanceledException;
 import android.os.SystemClock;
 import android.view.ContextThemeWrapper;
 import android.widget.*;
@@ -201,7 +203,10 @@ public final class ArchiveUi {
                         try(InputStream in=job.track(new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd));OutputStream out=job.writer()){copy(in,out,token,account,job);}
                     }
                     if(selected()!=account||!LocalData.store().isCurrent(token))throw new IOException("Account changed");
-                    job.check();try(InputStream in=job.reader()){count=LocalData.store().importBackup(in,token);}
+                    try(InputStream in=job.reader()){
+                        count=LocalData.store().importBackup(in,token,
+                                ()->!running.isCancelled() && selected()==account);
+                    }
                 }
                 job.check();if(selected()!=account||!LocalData.store().isCurrent(token))throw new IOException("Account changed");
                 int imported=count;
@@ -224,21 +229,26 @@ public final class ArchiveUi {
         ScrollView scroll=new ScrollView(ui);LinearLayout list=new LinearLayout(ui);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);outer.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout navigation=new LinearLayout(ui);Button previous=new Button(ui),next=new Button(ui);
         previous.setText("‹");previous.setContentDescription(Translator.get("PreviousArchive"));next.setText("›");next.setContentDescription(Translator.get("MoreArchive"));navigation.addView(previous);navigation.addView(next);outer.addView(navigation);
-        int[] page={0},revision={0};
+        int[] page={0};
+        CancellationSignal[] currentSearch={null};
         Runnable[] reloadHolder=new Runnable[1];
         AlertDialog box=new AlertDialog.Builder(ui).setTitle(Translator.get("ArchivedMessages")).setView(outer)
                 .setNeutralButton(Translator.get("ArchiveManage"),null)
                 .setPositiveButton(android.R.string.ok,null).create();
         Runnable load=()->{
-            int generation=++revision[0],offset=page[0]*50;String query=search.getText().toString();
+            if(currentSearch[0]!=null)currentSearch[0].cancel();
+            CancellationSignal signal=new CancellationSignal();
+            currentSearch[0]=signal;
+            int offset=page[0]*50;String query=search.getText().toString();
             AndroidUtilities.applicationHandler.postDelayed(()->{
-                if(generation!=revision[0]||!box.isShowing()||!valid(activity,account,token))return;
+                if(signal.isCanceled()||!box.isShowing()||!valid(activity,account,token))return;
                 MessageStorage.post(()->{try{
                     LocalStateStore store=LocalData.store();
+                    if(signal.isCanceled()||!store.isCurrent(token)||selected()!=account)return;
                     LocalStateStore.Usage usage=store.usage(account);
-                    List<LocalStateStore.Preview> rows=store.browse(account,query,offset,51);
+                    List<LocalStateStore.Preview> rows=store.browse(account,query,offset,51,signal);
                     AndroidUtilities.runOnUIThread(()->{
-                        if(generation!=revision[0]||!box.isShowing()||!valid(activity,account,token))return;
+                        if(signal.isCanceled()||!box.isShowing()||!valid(activity,account,token))return;
                         boolean full=usage.totalEntries>=usage.maxEntries||usage.totalBytes>=usage.maxBytes;
                         usageView.setText(Translator.get("ArchiveUsage",usage.accountEntries,formatMiB(usage.accountBytes),usage.totalEntries,usage.maxEntries,formatMiB(usage.totalBytes),formatMiB(usage.maxBytes)));
                         if(full)usageView.setTextColor(dark?0xffffb4ab:0xffba1a1a);
@@ -252,6 +262,8 @@ public final class ArchiveUi {
                             item.setOnClickListener(v->{if(valid(activity,account,token))details(activity,row,reloadHolder[0]);});list.addView(item);
                         }
                     });
+                }catch(OperationCanceledException cancelled){
+                    if(!signal.isCanceled()){LocalData.issue(cancelled);toast(activity,"ArchiveFailed");}
                 }catch(Throwable error){LocalData.issue(error);toast(activity,"ArchiveFailed");}});
             },200);
         };
@@ -262,7 +274,10 @@ public final class ArchiveUi {
             Button manage=box.getButton(AlertDialog.BUTTON_NEUTRAL);
             if(manage!=null)manage.setOnClickListener(v->{if(valid(activity,account,token))manage(activity,account,token,()->{page[0]=0;load.run();});});
         });
-        showBound(box,activity,account);load.run();
+        showBound(box,activity,account,()->{
+            if(currentSearch[0]!=null)currentSearch[0].cancel();
+        });
+        load.run();
     }
     private static String formatMiB(long bytes){return String.format(Locale.US,"%.2f",bytes/(1024.0*1024.0));}
     private static void manage(Activity activity,long account,LocalStateStore.Session token,Runnable refresh){
@@ -300,7 +315,7 @@ public final class ArchiveUi {
                                     .setNegativeButton(android.R.string.cancel,null)
                                     .setPositiveButton(android.R.string.ok,(dlg,w)->MessageStorage.post(()->{
                                         try{
-                                            if(!store.isCurrent(token))return;
+                                            if(selected()!=account||!store.isCurrent(token))return;
                                             int deleted=store.clearArchiveDialog(account,d.dialog);
                                             if(deleted>0)LocalData.clearCapacityWarning();
                                             AndroidUtilities.runOnUIThread(()->{
@@ -322,7 +337,7 @@ public final class ArchiveUi {
                                     .setNegativeButton(android.R.string.cancel,null)
                                     .setPositiveButton(android.R.string.ok,(dlg,w)->MessageStorage.post(()->{
                                         try{
-                                            if(!store.isCurrent(token))return;
+                                            if(selected()!=account||!store.isCurrent(token))return;
                                             int deleted=store.clearArchive(account);
                                             if(deleted>0)LocalData.clearCapacityWarning();
                                             AndroidUtilities.runOnUIThread(()->{
@@ -349,7 +364,7 @@ public final class ArchiveUi {
                 LocalStateStore.Session token=LocalData.store().session(row.account);
                 AlertDialog confirm=new AlertDialog.Builder(ui).setMessage(Translator.get("ForgetArchiveNotice")).setNegativeButton(android.R.string.cancel,null)
                     .setPositiveButton(android.R.string.ok,(c,n)->{if(!valid(activity,row.account,token))return;MessageStorage.post(()->{
-                        try{if(!LocalData.store().isCurrent(token))return;LocalData.store().forget(row.account,row.dialog,Collections.singletonList(row.id));LocalData.clearCapacityWarning();AndroidUtilities.runOnUIThread(()->{if(valid(activity,row.account,token))removed.run();});}
+                        try{if(selected()!=row.account||!LocalData.store().isCurrent(token))return;LocalData.store().forget(row.account,row.dialog,Collections.singletonList(row.id));LocalData.clearCapacityWarning();AndroidUtilities.runOnUIThread(()->{if(valid(activity,row.account,token))removed.run();});}
                         catch(Throwable error){LocalData.issue(error);toast(activity,"ArchiveFailed");}
                     });}).create();showBound(confirm,activity,row.account);
             }).create();showBound(detail,activity,row.account);

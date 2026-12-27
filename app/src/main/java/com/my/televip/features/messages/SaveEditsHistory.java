@@ -1,6 +1,7 @@
 package com.my.televip.features.messages;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
@@ -28,7 +29,6 @@ import com.my.televip.application.AndroidUtilities;
 import com.my.televip.application.ApplicationLoaderHook;
 import com.my.televip.ui.ThemeColors;
 import com.my.televip.utils.Utils;
-import com.my.televip.virtuals.ActionBar.AlertDialog;
 import com.my.televip.virtuals.SQLite.SQLiteCursor;
 import com.my.televip.virtuals.SQLite.SQLiteDatabase;
 import com.my.televip.virtuals.SettingsIconResolver;
@@ -39,6 +39,7 @@ import com.my.televip.virtuals.tgnet.NativeByteBuffer;
 import com.my.televip.virtuals.tgnet.TLRPC;
 import com.my.televip.virtuals.ui.BaseFragment;
 import com.my.televip.virtuals.ui.ChatActivity;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -111,31 +112,14 @@ public final class SaveEditsHistory {
                             XposedHelpers.callMethod(param.thisObject,Obfuscate.getMethodName("ChatActivity","closeMessageMenu"),true);
                         } catch(Throwable error){Logger.e(error);}
                         MessageStorage.post(() -> {
-                            List<MessageDatabase.Edit> edits = database.getHistory(session, dialogId, messageId);
-                            StringBuilder text = new StringBuilder();
-                            int start = Math.max(0, edits.size() - 50);
-                            for (int i = start; i < edits.size(); i++) {
-                                MessageDatabase.Edit edit = edits.get(i);
-                                String date = ConverterCalendar.formatDate(edit.capturedAt);
-                                text.append(Translator.get(Keys.Message)).append(edit.number).append(" ");
-                                if (date != null) text.append(date);
-                                text.append('\n');
-                                if (edit.text != null && edit.text.length() > 8192) {
-                                    text.append(edit.text, 0, 8192).append("…");
-                                } else {
-                                    text.append(edit.text);
-                                }
-                                text.append("\n\n");
-                                if (text.length() > 131072) break;
-                            }
+                            List<MessageDatabase.Edit> edits = database.getHistory(session, dialogId, messageId, 50);
+                            String history = formatHistory(edits);
                             AndroidUtilities.runOnUIThread(() -> {
                                 try {
-                                    if (activity.isFinishing() || activity.isDestroyed() || !database.isCurrent(session)
-                                            || !ConfigManager.saveEditsHistory.isEnable()
-                                            || UserConfig.getUserConfig().getClientUserId() != session.accountId
+                                    if (!valid(activity, session) || !ConfigManager.saveEditsHistory.isEnable()
                                             || new BaseFragment(param.thisObject).getUserConfig().getClientUserId() != session.accountId) return;
                                     if (edits.isEmpty()) android.widget.Toast.makeText(activity, Translator.get("NoEditHistory"), android.widget.Toast.LENGTH_SHORT).show();
-                                    else showHistory(activity, text.toString());
+                                    else showHistory(activity, session, history);
                                 } catch (Throwable error) { Logger.e(error); }
                             });
                         });
@@ -285,6 +269,19 @@ public final class SaveEditsHistory {
         return database.usage(accountId);
     }
 
+    private static boolean selected(AccountSession session) {
+        try {
+            return database.isCurrent(session) && UserConfig.getUserConfig().getClientUserId() == session.accountId;
+        } catch (Throwable error) {
+            Logger.e(error);
+            return false;
+        }
+    }
+
+    private static boolean valid(Activity activity, AccountSession session) {
+        return !activity.isFinishing() && !activity.isDestroyed() && selected(session);
+    }
+
     public static void manageHistory(Activity activity) {
         initAccountCleanup();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
@@ -296,8 +293,7 @@ public final class SaveEditsHistory {
             try {
                 MessageDatabase.HistoryUsage stats = database.usage(account);
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (activity.isFinishing() || activity.isDestroyed() || !database.isCurrent(session)
-                            || UserConfig.getUserConfig().getClientUserId() != account) return;
+                    if (!valid(activity, session)) return;
                     String size = String.format(Locale.US, "%.2f", stats.fileBytes / (1024.0 * 1024.0));
                     LinearLayout layout = new LinearLayout(ui);
                     layout.setOrientation(LinearLayout.VERTICAL);
@@ -306,50 +302,79 @@ public final class SaveEditsHistory {
                     TextView info = new TextView(ui);
                     info.setText(Translator.get("EditHistoryUsage", stats.accountRows, stats.totalRows, stats.legacyRows, size));
                     layout.addView(info);
-                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(ui)
+                    AlertDialog.Builder builder = new AlertDialog.Builder(ui)
                             .setTitle(Translator.get("EditHistoryTools"))
                             .setView(layout)
                             .setPositiveButton(android.R.string.ok, null);
                     if (stats.legacyRows > 0) {
-                        builder.setNeutralButton(Translator.get("ClearLegacyHistory", stats.legacyRows), (d, w) -> {
-                            new android.app.AlertDialog.Builder(ui)
-                                    .setTitle(Translator.get("EditHistoryTools"))
-                                    .setMessage(Translator.get("ClearHistoryNotice", stats.legacyRows))
-                                    .setNegativeButton(android.R.string.cancel, null)
-                                    .setPositiveButton(android.R.string.ok, (c, n) -> MessageStorage.post(() -> {
-                                        int removed = database.clearLegacyUnattributed();
-                                        AndroidUtilities.runOnUIThread(() -> {
-                                            if (!activity.isFinishing() && !activity.isDestroyed())
-                                                Toast.makeText(activity, Translator.get("HistoryCleared", removed), Toast.LENGTH_SHORT).show();
-                                        });
-                                    })).show();
-                        });
+                        builder.setNeutralButton(Translator.get("ClearLegacyHistory", stats.legacyRows),
+                                (d, w) -> confirmClear(activity, ui, session, stats.legacyRows, true));
                     }
                     if (stats.accountRows > 0) {
-                        builder.setNegativeButton(Translator.get("ClearAccountHistory"), (d, w) -> {
-                            new android.app.AlertDialog.Builder(ui)
-                                    .setTitle(Translator.get("ClearAccountHistory"))
-                                    .setMessage(Translator.get("ClearHistoryNotice", stats.accountRows))
-                                    .setNegativeButton(android.R.string.cancel, null)
-                                    .setPositiveButton(android.R.string.ok, (c, n) -> MessageStorage.post(() -> {
-                                        if (!database.isCurrent(session)) return;
-                                        int removed = database.clearAccountHistory(account);
-                                        AndroidUtilities.runOnUIThread(() -> {
-                                            if (!activity.isFinishing() && !activity.isDestroyed())
-                                                Toast.makeText(activity, Translator.get("HistoryCleared", removed), Toast.LENGTH_SHORT).show();
-                                        });
-                                    })).show();
-                        });
+                        builder.setNegativeButton(Translator.get("ClearAccountHistory"),
+                                (d, w) -> confirmClear(activity, ui, session, stats.accountRows, false));
                     }
-                    builder.show();
+                    ArchiveUi.showBound(builder.create(), activity, account, () -> {});
                 });
             } catch (Throwable error) { Logger.e(error); }
         });
     }
 
-    private static void showHistory(Activity activity, String history) {
-        AlertDialog dialog = new AlertDialog(activity);
-        dialog.setTitle(Translator.get(Keys.EditsHistory));
+    private static void confirmClear(Activity activity, Context ui, AccountSession session, int rows, boolean legacy) {
+        if (!valid(activity, session)) return;
+        AlertDialog confirm = new AlertDialog.Builder(ui)
+                .setTitle(Translator.get(legacy ? "EditHistoryTools" : "ClearAccountHistory"))
+                .setMessage(Translator.get("ClearHistoryNotice", rows))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    // A deep link may switch accounts before the dialog watcher runs, or
+                    // while the operation is queued behind another storage transaction.
+                    if (!valid(activity, session)) return;
+                    MessageStorage.post(() -> {
+                        if (!selected(session)) return;
+                        int removed = legacy ? database.clearLegacyUnattributed()
+                                : database.clearAccountHistory(session.accountId);
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (valid(activity, session)) {
+                                Toast.makeText(activity, Translator.get("HistoryCleared", removed), Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    });
+                }).create();
+        ArchiveUi.showBound(confirm, activity, session.accountId, () -> {});
+    }
+
+    /** Prioritize recent edits but keep the visible history in chronological order. */
+    private static String formatHistory(List<MessageDatabase.Edit> edits) {
+        ArrayDeque<String> sections = new ArrayDeque<>();
+        int remaining = 131072;
+        String omitted = "";
+        for (int i = edits.size() - 1; i >= 0; i--) {
+            MessageDatabase.Edit edit = edits.get(i);
+            String date = ConverterCalendar.formatDate(edit.capturedAt);
+            StringBuilder section = new StringBuilder();
+            section.append(Translator.get(Keys.Message)).append(edit.number).append(" ");
+            if (date != null) section.append(date);
+            section.append('\n');
+            if (edit.text.length() > 8192) {
+                int end = Character.isHighSurrogate(edit.text.charAt(8191)) ? 8191 : 8192;
+                section.append(edit.text, 0, end).append('\u2026');
+            } else {
+                section.append(edit.text);
+            }
+            section.append("\n\n");
+            String prefix = edit.number > 1 ? "\u2026 \u00d7 " + (edit.number - 1) + "\n\n" : "";
+            if (section.length() + prefix.length() > remaining) break;
+            sections.addFirst(section.toString());
+            remaining -= section.length();
+            omitted = prefix;
+        }
+        StringBuilder result = new StringBuilder(omitted);
+        for (String section : sections) result.append(section);
+        return result.toString();
+    }
+
+    private static void showHistory(Activity activity, AccountSession session, String history) {
         TextView text = new TextView(activity);
         text.setText(history);
         text.setPadding(32, 32, 32, 32);
@@ -358,9 +383,11 @@ public final class SaveEditsHistory {
         text.setTextIsSelectable(true);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(text);
-        dialog.setView(scroll);
-        dialog.setPositiveButton(Translator.get(Keys.Done), null);
-        dialog.show();
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle(Translator.get(Keys.EditsHistory))
+                .setView(scroll)
+                .setPositiveButton(Translator.get(Keys.Done), null).create();
+        ArchiveUi.showBound(dialog, activity, session.accountId, () -> {});
     }
 
     private static final class PendingEdit {

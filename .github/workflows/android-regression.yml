@@ -1,0 +1,43 @@
+name: Android regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 emulator system-images;android-36;google_apis;x86_64'
+      - name: Run isolated Android instrumentation with synthetic data
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chown "$(id -u)" /dev/kvm
+          echo no | avdmanager create avd --name regression --package 'system-images;android-36;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd regression -no-window -no-snapshot -noaudio -no-boot-anim \
+            -gpu swiftshader_indirect -port 5554 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          for attempt in {1..150}; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then tail -60 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
+            tail -60 "$RUNNER_TEMP/emulator.log"; exit 1
+          fi
+          adb -s emulator-5554 shell input keyevent 82
+          pwsh -NoProfile -File tests/regression/run.ps1 -Sdk "$ANDROID_HOME" -JavaHome "$JAVA_HOME" -Serial emulator-5554

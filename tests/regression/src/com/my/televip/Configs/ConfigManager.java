@@ -8,6 +8,7 @@ public final class ConfigManager {
     public static ConfigItem hideSeen = new ConfigItem(ConfigItem.EXPANDABLE_SWITCH,"HideSeen",java.util.Arrays.asList(hideSeenPrivateChat,hideSeenChannel));
     public static ConfigItem hideTyping=item("HideTyping"),hideOnline=item("HideOnline"),hideStoryView=item("HideStoryView");
     public static ConfigItem secretMediaSave=item("SecretMediaSave"),removesContentSaving=item("RemovesContentSaving");
+    public static ConfigItem disableNumberRounding=item("DisableNumberRounding");
     public static ConfigItem saveEditsHistory=item("SaveEditsHistory");
     public static ConfigItem durableDeletedMessages=new ConfigItem(ConfigItem.SWITCH,"DurableDeletedMessages",false,null);
     public static ConfigItem localReadPosition=new ConfigItem(ConfigItem.SWITCH,"LocalReadPosition",false,null);

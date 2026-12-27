@@ -39,7 +39,7 @@ final class ReadTimeMenuTests {
     private static Fragment retained;
     private static final Connection connection=new Connection();private static Delegate delegate;private static int sent,cancelled,checks;
     private static void check(boolean ok,String why){checks++;if(!ok)throw new AssertionError(why);}
-    @SuppressWarnings("unchecked") private static AlertDialog box()throws Exception{
+    @SuppressWarnings("unchecked") static AlertDialog box()throws Exception{
         Field f=ArchiveUi.class.getDeclaredField("windows");f.setAccessible(true);
         for(AlertDialog d:((Map<AlertDialog,Long>)f.get(null)).keySet())if(d.isShowing())return d;
         return null;

@@ -32,6 +32,7 @@ public final class PrivacyProtection {
     private PrivacyProtection() {}
 
     public static synchronized void prepare() {
+        HideSeen.resetReadAfterSend();
         Map<Class<?>, PrivacyRequestKind> found = new HashMap<>();
         for (String name : REQUESTS) {
             Class<?> type = ClassLoad.getClass(name);
@@ -101,6 +102,10 @@ public final class PrivacyProtection {
             }
             // Suppress before constructing or dispatching the callback: callback failure cannot leak a receipt.
             param.setResult(null);
+            if (kind.read()) {
+                try { HideSeen.rememberSuppressedRead(param.thisObject, request, kind); }
+                catch (Throwable failure) { HideSeen.resetReadAfterSend(); Logger.e(failure); }
+            }
             complete(request, kind, param.args[1], param.args[2]);
             return;
         }

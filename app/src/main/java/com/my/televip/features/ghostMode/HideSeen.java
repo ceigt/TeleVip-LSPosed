@@ -1,6 +1,5 @@
 package com.my.televip.features.ghostMode;
 
-import com.my.televip.Callback.IntCallback;
 import com.my.televip.compat.XC_MethodHook.MethodHookParam;
 import com.my.televip.virtuals.messenger.BaseController;
 import com.my.televip.virtuals.messenger.UserConfig;
@@ -11,9 +10,7 @@ import com.my.televip.Configs.ConfigManager;
 import com.my.televip.application.AndroidUtilities;
 import com.my.televip.logging.Logger;
 import com.my.televip.obfuscate.Obfuscate;
-import com.my.televip.virtuals.SQLite.SQLiteCursor;
 import com.my.televip.virtuals.messenger.MessagesController;
-import com.my.televip.virtuals.messenger.MessagesStorage;
 import com.my.televip.virtuals.messenger.Utilities;
 import com.my.televip.virtuals.tgnet.ConnectionsManager;
 import com.my.televip.virtuals.tgnet.RequestDelegate;
@@ -169,72 +166,100 @@ public class HideSeen {
         }
     }
 
+    private static final ReadAfterSend reads = new ReadAfterSend();
+
+    static void resetReadAfterSend() { reads.clear(); }
+
+    static void rememberSuppressedRead(Object owner, Object request, PrivacyRequestKind kind) {
+        if (ConfigManager.markReadAfterSend == null || !ConfigManager.markReadAfterSend.isEnable()) return;
+        long dialog;
+        int topic = 0, maxId;
+        boolean channel;
+        if (kind == PrivacyRequestKind.READ_CHANNEL && isTLChannelsReadHistoryRequest(request)) {
+            Object input = XposedHelpers.getObjectField(request, Obfuscate.getFieldName("TLRPC$TL_channels_readHistory", "channel"));
+            dialog = -XposedHelpers.getLongField(input, Obfuscate.getFieldName("TLRPC$InputChannel", "channel_id"));
+            channel = true;
+            maxId = XposedHelpers.getIntField(request, Obfuscate.getFieldName("TLRPC$TL_channels_readHistory", "max_id"));
+        } else if (kind == PrivacyRequestKind.READ_DIALOG || kind == PrivacyRequestKind.READ_DISCUSSION) {
+            boolean discussion = kind == PrivacyRequestKind.READ_DISCUSSION;
+            TLRPC.InputPeer peer = new TLRPC.InputPeer(XposedHelpers.getObjectField(request, discussion
+                    ? Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "peer")
+                    : Obfuscate.getFieldName("TLRPC$TL_messages_readHistory", "peer")));
+            dialog = getDialogId(peer);
+            channel = peer.getChannel_id() != 0;
+            if (discussion) {
+                topic = XposedHelpers.getIntField(request, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "msg_id"));
+                if (topic <= 0) topic = -1;
+                maxId = XposedHelpers.getIntField(request, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "read_max_id"));
+            } else maxId = XposedHelpers.getIntField(request, Obfuscate.getFieldName("TLRPC$TL_messages_readHistory", "max_id"));
+        } else return; // Message-content and secret-chat reads have different semantics.
+        int account = new BaseController(owner).getCurrentAccount();
+        reads.remember(UserConfig.getInstance(account).getClientUserId(), dialog, channel, topic, maxId);
+    }
+
     public static void attachReadAfterSend(MethodHookParam param) {
         if (!ConfigManager.hideSeen.isEnable() || !ConfigManager.markReadAfterSend.isEnable()) return;
-        TLRPC.InputPeer peer = extractPeerFromSendObject(param.args[0]);
+        // Callback-free requests use Telegram's implicit Updates handling; preserve that flow.
+        if (param.args[1] == null && param.args[2] == null) return;
+        Object request = param.args[0];
+        TLRPC.InputPeer peer = extractPeerFromSendObject(request);
         if (peer == null || peer.getInputPeer() == null) return;
         boolean group = peer.getChat_id() != 0 || peer.getChannel_id() != 0;
         if (group ? !ConfigManager.hideSeenChannel.isEnable() : !ConfigManager.hideSeenPrivateChat.isEnable()) return;
         int account = new BaseController(param.thisObject).getCurrentAccount();
         long accountId = UserConfig.getInstance(account).getClientUserId();
         if (accountId == 0) return;
-        // Callback-free requests use Telegram's implicit Updates handling; preserve that flow.
-        if (param.args[1] == null && param.args[2] == null) return;
-        // Preserve both normal and timestamp callback forms. Read only after a successful send.
+        ReadAfterSend.Receipt previous = reads.snapshot(accountId, getDialogId(peer), peer.getChannel_id() != 0);
+        if (previous == null) return;
+        ReadAfterSend.Receipt receipt = boundToSend(previous, request);
+        if (receipt == null) return;
         int index = param.args[1] != null ? 1 : 2;
         Class<?> callbackType = ClassLoad.getClass(index == 1
                 ? ClassNames.REQUEST_DELEGATE : ClassNames.REQUEST_DELEGATE_TIMESTAMP);
         param.args[index] = RequestDelegate.afterSuccess(param.args[index], callbackType,
-                () -> handleReadAfterSend(account, accountId, peer));
+                () -> AndroidUtilities.runOnUIThread(() -> markReadOnServer(account, accountId, receipt, peer)));
+    }
+
+    private static ReadAfterSend.Receipt boundToSend(ReadAfterSend.Receipt previous, Object request) {
+        Class<?> type = request.getClass();
+        if (type == ClassLoad.getClass(ClassNames.TL_MESSAGES_SEND_REACTION))
+            return previous.forReaction(XposedHelpers.getIntField(request, Obfuscate.getFieldName("TLRPC$TL_messages_sendReaction", "msg_id")));
+        if (type == ClassLoad.getClass(ClassNames.TL_MESSAGES_SEND_PAID_REACTION))
+            return previous.forReaction(XposedHelpers.getIntField(request, Obfuscate.getFieldName("TLRPC$TL_messages_sendPaidReaction", "msg_id")));
+        String field;
+        if (type == ClassLoad.getClass(ClassNames.TL_MESSAGES_SEND_MESSAGE))
+            field = Obfuscate.getFieldName("TLRPC$TL_messages_sendMessage", "reply_to");
+        else if (type == ClassLoad.getClass(ClassNames.TL_MESSAGES_SEND_MEDIA))
+            field = Obfuscate.getFieldName("TLRPC$TL_messages_sendMedia", "reply_to");
+        else if (type == ClassLoad.getClass(ClassNames.TL_MESSAGES_SEND_MULTI_MEDIA))
+            field = Obfuscate.getFieldName("TLRPC$TL_messages_sendMultiMedia", "reply_to");
+        else return null;
+        Object reply = XposedHelpers.getObjectField(request, field);
+        if (reply == null) return previous.forMessage(0, 0);
+        if (XposedHelpers.getObjectField(reply, "monoforum_peer_id") != null) return null;
+        return previous.forMessage(XposedHelpers.getIntField(reply, "top_msg_id"),
+                XposedHelpers.getIntField(reply, "reply_to_msg_id"));
     }
 
     private static boolean accountStillActive(int account, long accountId) {
         return accountId != 0 && UserConfig.getInstance(account).getClientUserId() == accountId;
     }
 
-    private static void handleReadAfterSend(int account, long accountId, TLRPC.InputPeer peer) {
-        if (!accountStillActive(account, accountId)
-                || !ConfigManager.hideSeen.isEnable() || !ConfigManager.markReadAfterSend.isEnable()) return;
-        long dialogId = getDialogId(peer);
-        if (dialogId == 0) return;
-        MessagesStorage messagesStorage = MessagesStorage.getInstance(account);
-        getDialogMaxMessageId(messagesStorage, dialogId, messageId -> {
-            try {
-                if (accountStillActive(account, accountId))
-                    markReadOnServer(account, accountId, messageId, peer);
-            } catch (Throwable error) { Logger.e(error); }
-        });
-    }
-
-    public static void getDialogMaxMessageId(MessagesStorage messagesStorage, long dialogId, IntCallback callback) {
-        messagesStorage.getStorageQueue().postRunnable(() -> {
-            SQLiteCursor cursor = null;
-            int max = 0;
-            try {
-                cursor = messagesStorage.getDatabase().queryFinalized(
-                        "SELECT MAX(mid) FROM messages_v2 WHERE uid = " + dialogId, new Object[0]);
-                if (cursor.next()) max = cursor.intValue(0);
-            } catch (Throwable error) { Logger.e(error); }
-            finally {
-                try { if (cursor != null) cursor.dispose(); }
-                catch (Throwable error) { Logger.e(error); }
-            }
-            final int messageId = max;
-            AndroidUtilities.runOnUIThread(() -> {
-                try { if (messageId > 0) callback.run(messageId); }
-                catch (Throwable error) { Logger.e(error); }
-            });
-        });
-    }
-
-    private static void markReadOnServer(int account, long accountId, int messageId, TLRPC.InputPeer peer) {
+    private static void markReadOnServer(int account, long accountId, ReadAfterSend.Receipt receipt, TLRPC.InputPeer peer) {
         Object requestObject = null;
         try {
-            if (messageId <= 0 || !accountStillActive(account, accountId)
+            if (!reads.valid(receipt, accountId, getDialogId(peer), peer.getChannel_id() != 0)
+                    || !accountStillActive(account, accountId)
                     || !ConfigManager.hideSeen.isEnable() || !ConfigManager.markReadAfterSend.isEnable()) return;
             boolean group = peer.getChat_id() != 0 || peer.getChannel_id() != 0;
             if (group ? !ConfigManager.hideSeenChannel.isEnable() : !ConfigManager.hideSeenPrivateChat.isEnable()) return;
-            if (peer.getChannel_id() != 0) {
+            int messageId = receipt.maxId;
+            if (receipt.topic > 0) {
+                requestObject = XposedHelpers.newInstance(ClassLoad.getClass(ClassNames.TL_MESSAGES_READ_DISCUSSION));
+                XposedHelpers.setObjectField(requestObject, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "peer"), peer.getInputPeer());
+                XposedHelpers.setIntField(requestObject, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "msg_id"), receipt.topic);
+                XposedHelpers.setIntField(requestObject, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "read_max_id"), messageId);
+            } else if (peer.getChannel_id() != 0) {
                 TLRPC.TL_channels_readHistory request;
                 if (!ClientManager.is(ClientManager.Client.Nagram)) {
                     request = new TLRPC.TL_channels_readHistory();

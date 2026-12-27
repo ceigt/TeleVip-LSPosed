@@ -44,96 +44,112 @@ public final class RuntimeMappings {
         start(packageName, apk, cacheDir);
     }
 
-    public static void whenReady(Context context, Runnable callback) {
+    /** False means no worker was available and the caller must retry, with no listener retained. */
+    public static boolean whenReady(Context context, Runnable callback) {
         synchronized (lock) {
-            if (ready) { ui.post(callback); return; }
+            if (ready) return ui.post(callback);
+            if (!started) {
+                String path = context.getApplicationInfo().sourceDir;
+                if (path == null || !start(context.getPackageName(), new File(path), context.getCacheDir())) return false;
+            }
             listeners.add(callback);
+            return true;
         }
-        start(context.getPackageName(), new File(context.getApplicationInfo().sourceDir), context.getCacheDir());
     }
 
-    private static void start(String pkg, File apk, File cacheDir) {
-        if (apk == null || !apk.isFile() || cacheDir == null) return;
-        synchronized (lock) { if (started) return; started = true; }
-        Thread worker = new Thread(() -> {
-            long began = System.nanoTime();
-            try {
-                File dir = new File(cacheDir, "televip-compat");
-                String stamp = fastStamp(apk);
-                File sidecar = new File(dir, "fast-v1-f" + TelegramFingerprints.VERSION + ".txt");
-                String digest = null;
-                Mapping mapping = null;
-                if (stamp != null && sidecar.isFile()) {
-                    try {
-                        String[] meta = read(sidecar).split("\n", -1);
-                        if (meta.length >= 3 && stamp.equals(meta[0]) && meta[1].length() == 64 && !meta[2].isEmpty()) {
-                            File fastCache = new File(dir, meta[2]);
-                            if (fastCache.isFile()) {
-                                mapping = Mapping.deserialize(read(fastCache));
-                                digest = meta[1];
-                                summary = "cached symbols=" + mapping.size();
-                            }
+    private static boolean start(String pkg, File apk, File cacheDir) {
+        synchronized (lock) {
+            if (started) return true;
+            if (apk == null || !apk.isFile() || !apk.canRead() || cacheDir == null) return false;
+            Thread worker = new Thread(() -> resolve(pkg, apk, cacheDir), "TeleVip-compat");
+            worker.setPriority(Thread.NORM_PRIORITY - 1);
+            worker.start();
+            started = true;
+            return true;
+        }
+    }
+
+    private static String cacheName(String digest) {
+        return "mapping-" + digest + "-f" + TelegramFingerprints.VERSION + "-i2.txt";
+    }
+
+    private static void resolve(String pkg, File apk, File cacheDir) {
+        long began = System.nanoTime();
+        try {
+            File dir = new File(cacheDir, "televip-compat");
+            String stamp = fastStamp(apk);
+            File sidecar = new File(dir, "fast-v1-f" + TelegramFingerprints.VERSION + ".txt");
+            String digest = null;
+            Mapping mapping = null;
+            if (stamp != null && sidecar.isFile()) {
+                try {
+                    String[] meta = read(sidecar).split("\n", -1);
+                    if (meta.length == 4 && meta[3].isEmpty() && stamp.equals(meta[0])
+                            && meta[1].matches("[0-9a-f]{64}") && cacheName(meta[1]).equals(meta[2])) {
+                        File fastCache = new File(dir, cacheName(meta[1]));
+                        if (fastCache.isFile()) {
+                            mapping = Mapping.deserialize(read(fastCache));
+                            digest = meta[1];
+                            summary = "cached symbols=" + mapping.size();
                         }
-                    } catch (Exception ignored) {
-                        mapping = null;
-                        digest = null;
                     }
-                }
-                if (digest == null) digest = sha256(apk);
-                activeDigest = digest;
-                // Only this exact, previously audited Play Store APK may supplement missing symbols.
-                verifiedLegacy = "org.telegram.messenger".equals(pkg) && digest.equals(
-                        "7ebd25d6bce15f7195b0b06d0c74d276182e203e6012eabf57d951daccb9b8e5");
-                File cache = new File(dir, "mapping-" + digest + "-f" + TelegramFingerprints.VERSION + "-i1.txt");
-                if (mapping == null && cache.isFile()) {
-                    try {
-                        mapping = Mapping.deserialize(read(cache));
-                        summary = "cached symbols=" + mapping.size();
-                    } catch (Exception corrupt) { Logger.w("Compatibility cache rejected: " + corrupt); }
-                }
-                if (mapping == null) {
-                    Resolver.Report report = new Resolver.Report();
-                    mapping = new Resolver(DexIndex.fromApk(apk), TelegramFingerprints.owners())
-                            .resolve(TelegramFingerprints.all(), report);
-                    summary = "resolved=" + mapping.size() + ", ambiguous=" + report.count(Resolver.Outcome.AMBIGUOUS)
-                            + ", missing=" + report.count(Resolver.Outcome.UNRESOLVED);
-                    if (dir.isDirectory() || dir.mkdirs()) {
-                        try {
-                            write(cache, mapping.serialize());
-                            File[] files = dir.listFiles();
-                            if (files != null) for (File old : files) {
-                                String n = old.getName();
-                                if ((!old.equals(cache) && n.startsWith("mapping-") && n.endsWith(".txt"))
-                                        || (!old.equals(sidecar) && n.startsWith("fast-v1-f") && n.endsWith(".txt")))
-                                    old.delete();
-                            }
-                        } catch (IOException failure) { Logger.w("Compatibility cache write failed: " + failure); }
-                    }
-                }
-                if (stamp != null && (dir.isDirectory() || dir.mkdirs())) {
-                    String expectedMeta = stamp + "\n" + digest + "\n" + cache.getName() + "\n";
-                    try {
-                        if (!sidecar.isFile() || !expectedMeta.equals(read(sidecar))) write(sidecar, expectedMeta);
-                    } catch (IOException ignored) {}
-                }
-                active = mapping;
-                summary += ", legacy supplement=" + verifiedLegacy + ", time=" + (System.nanoTime()-began)/1000000 + " ms";
-                Logger.l("Compatibility: " + summary);
-            } catch (Throwable error) {
-                // No stale table on an unknown build, even when the scan failed.
-                active = new Mapping();
-                summary = "scan failed; real names only: " + error;
-                Logger.e(error);
-            } finally {
-                synchronized (lock) {
-                    ready = true;
-                    for (Runnable listener : listeners) ui.post(listener);
-                    listeners.clear();
+                } catch (Exception ignored) {
+                    mapping = null;
+                    digest = null;
                 }
             }
-        }, "TeleVip-compat");
-        worker.setPriority(Thread.NORM_PRIORITY - 1);
-        worker.start();
+            if (digest == null) digest = sha256(apk);
+            activeDigest = digest;
+            // Only this exact, previously audited Play Store APK may supplement missing symbols.
+            verifiedLegacy = "org.telegram.messenger".equals(pkg) && digest.equals(
+                    "7ebd25d6bce15f7195b0b06d0c74d276182e203e6012eabf57d951daccb9b8e5");
+            File cache = new File(dir, cacheName(digest));
+            if (mapping == null && cache.isFile()) {
+                try {
+                    mapping = Mapping.deserialize(read(cache));
+                    summary = "cached symbols=" + mapping.size();
+                } catch (Exception corrupt) { Logger.w("Compatibility cache rejected: " + corrupt); }
+            }
+            if (mapping == null) {
+                Resolver.Report report = new Resolver.Report();
+                mapping = new Resolver(DexIndex.fromApk(apk), TelegramFingerprints.owners())
+                        .resolve(TelegramFingerprints.all(), report);
+                summary = "resolved=" + mapping.size() + ", ambiguous=" + report.count(Resolver.Outcome.AMBIGUOUS)
+                        + ", missing=" + report.count(Resolver.Outcome.UNRESOLVED);
+                if (dir.isDirectory() || dir.mkdirs()) {
+                    try {
+                        write(cache, mapping.serialize());
+                        File[] files = dir.listFiles();
+                        if (files != null) for (File old : files) {
+                            String n = old.getName();
+                            if ((!old.equals(cache) && n.startsWith("mapping-") && n.endsWith(".txt"))
+                                    || (!old.equals(sidecar) && n.startsWith("fast-v1-f") && n.endsWith(".txt")))
+                                old.delete();
+                        }
+                    } catch (IOException failure) { Logger.w("Compatibility cache write failed: " + failure); }
+                }
+            }
+            if (stamp != null && (dir.isDirectory() || dir.mkdirs())) {
+                String expectedMeta = stamp + "\n" + digest + "\n" + cache.getName() + "\n";
+                try {
+                    if (!sidecar.isFile() || !expectedMeta.equals(read(sidecar))) write(sidecar, expectedMeta);
+                } catch (IOException ignored) {}
+            }
+            active = mapping;
+            summary += ", legacy supplement=" + verifiedLegacy + ", time=" + (System.nanoTime()-began)/1000000 + " ms";
+            Logger.l("Compatibility: " + summary);
+        } catch (Throwable error) {
+            // No stale table on an unknown build, even when the scan failed.
+            active = new Mapping();
+            summary = "scan failed; real names only: " + error;
+            Logger.e(error);
+        } finally {
+            synchronized (lock) {
+                ready = true;
+                for (Runnable listener : listeners) ui.post(listener);
+                listeners.clear();
+            }
+        }
     }
 
     private static String fastStamp(File apk) {

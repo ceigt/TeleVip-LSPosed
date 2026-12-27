@@ -15,12 +15,15 @@ $dex = Join-Path $runDir 'dex'
 $androidJar = Join-Path $Sdk 'platforms/android-36/android.jar'
 $buildTools = Join-Path $Sdk 'build-tools/36.0.0'
 $env:JAVA_HOME = $JavaHome
+$windowsTools = [IO.Path]::DirectorySeparatorChar -eq '\'
+$exe = if ($windowsTools) { '.exe' } else { '' }
+$scriptExt = if ($windowsTools) { '.bat' } else { '' }
 $javaSources = @(Get-ChildItem (Join-Path $PSScriptRoot 'src') -Recurse -Filter '*.java' | ForEach-Object { $_.FullName })
 $production = @(
     'Configs/ConfigItem.java', 'Configs/ConfigPreferences.java', 'Database/MessageDatabase.java',
     'Database/BoundedJsonInput.java', 'Database/LocalStateStore.java', 'features/messages/LocalData.java', 'features/messages/RangeDeletionCleanup.java', 'features/messages/ArchiveTransfers.java', 'features/messages/ArchiveUi.java', 'features/messages/ReadTimeMenu.java', 'virtuals/tgnet/ConnectionsManager.java', 'features/messages/ReadTimeCache.java', 'features/messages/TimeSeconds.java', 'features/messages/SecondsDisplay.java', 'features/messages/ServerPushDeletes.java', 'features/other/BooleanFieldScope.java',
     'settings/SettingsSearch.java', 'virtuals/messenger/BaseController.java',
-    'features/other/AutoMuteNewChats.java',
+    'features/other/AutoMuteNewChats.java', 'features/ui/DisableNumberRounding.java', 'features/ghostMode/ReadAfterSend.java', 'virtuals/tgnet/RequestDelegate.java',
     'virtuals/messenger/MessageObject.java',
     'messages/PinnedReferences.java', 'messages/MessageStorage.java', 'utils/MessageIdParser.java',
     'features/ghostMode/ReadRequestPermits.java', 'calendar/CalendarDate.java',
@@ -44,26 +47,26 @@ $javaSources += Join-Path $repo 'tests/compat/src/com/my/televip/compat/StoryLis
 $javaSources += Join-Path $repo 'tests/compat/src/com/my/televip/compat/ProfileRenderTest.java'
 $sourceList = Join-Path $runDir 'sources.txt'
 [IO.File]::WriteAllLines($sourceList, @($javaSources | ForEach-Object { '"' + $_.Replace('\','/') + '"' }), [Text.UTF8Encoding]::new($false))
-& (Join-Path $JavaHome 'bin/javac.exe') -encoding UTF-8 -source 8 -target 8 -classpath $androidJar -d $classes "@$sourceList"
+& (Join-Path $JavaHome "bin/javac$exe") -encoding UTF-8 -source 8 -target 8 -classpath $androidJar -d $classes "@$sourceList"
 if ($LASTEXITCODE -ne 0) { throw 'Regression compilation failed' }
 $jar = Join-Path $runDir 'classes.jar'
 [IO.Compression.ZipFile]::CreateFromDirectory($classes, $jar)
-& (Join-Path $buildTools 'd8.bat') --min-api 27 --lib $androidJar --output $dex $jar
+& (Join-Path $buildTools "d8$scriptExt") --min-api 27 --lib $androidJar --output $dex $jar
 if ($LASTEXITCODE -ne 0) { throw 'Regression DEX failed' }
 $unsigned = Join-Path $runDir 'unsigned.apk'
-& (Join-Path $buildTools 'aapt2.exe') link -I $androidJar --manifest (Join-Path $PSScriptRoot 'AndroidManifest.xml') -o $unsigned
+& (Join-Path $buildTools "aapt2$exe") link -I $androidJar --manifest (Join-Path $PSScriptRoot 'AndroidManifest.xml') -o $unsigned
 if ($LASTEXITCODE -ne 0) { throw 'Regression package failed' }
 $archive = [IO.Compression.ZipFile]::Open($unsigned, [IO.Compression.ZipArchiveMode]::Update)
 try { [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $dex 'classes.dex'), 'classes.dex') | Out-Null }
 finally { $archive.Dispose() }
 $aligned = Join-Path $runDir 'aligned.apk'
-& (Join-Path $buildTools 'zipalign.exe') -f 4 $unsigned $aligned
+& (Join-Path $buildTools "zipalign$exe") -f 4 $unsigned $aligned
 if ($LASTEXITCODE -ne 0) { throw 'Regression alignment failed' }
 $key = Join-Path $runDir 'test-only.p12'
-& (Join-Path $JavaHome 'bin/keytool.exe') -genkeypair -keystore $key -storetype PKCS12 -storepass android -keypass android -alias regression -dname 'CN=TeleVip Regression Only' -keyalg RSA -keysize 2048 -validity 30
+& (Join-Path $JavaHome "bin/keytool$exe") -genkeypair -keystore $key -storetype PKCS12 -storepass android -keypass android -alias regression -dname 'CN=TeleVip Regression Only' -keyalg RSA -keysize 2048 -validity 30
 if ($LASTEXITCODE -ne 0) { throw 'Regression test key failed' }
 $apk = Join-Path $runDir 'regression.apk'
-& (Join-Path $buildTools 'apksigner.bat') sign --ks $key --ks-pass pass:android --key-pass pass:android --out $apk $aligned
+& (Join-Path $buildTools "apksigner$scriptExt") sign --ks $key --ks-pass pass:android --key-pass pass:android --out $apk $aligned
 if ($LASTEXITCODE -ne 0) { throw 'Regression signing failed' }
 Write-Output "Regression APK: $apk"
 if ($Serial) {
@@ -73,6 +76,6 @@ if ($Serial) {
         $result = & $Adb -s $Serial shell am instrument -w org.televip.regression/.RegressionInstrumentation
         $result | Set-Content (Join-Path $runDir 'result.txt')
         $result | Write-Output
-        if (-not (($result -join [Environment]::NewLine) -match 'TELEVIP_REGRESSION_PASS: 23 regression groups passed;')) { throw 'Device regressions failed' }
+        if (-not (($result -join [Environment]::NewLine) -match 'TELEVIP_REGRESSION_PASS: 24 regression groups passed;')) { throw 'Device regressions failed' }
     } finally { & $Adb -s $Serial uninstall org.televip.regression }
 }

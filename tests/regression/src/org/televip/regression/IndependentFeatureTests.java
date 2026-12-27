@@ -90,12 +90,52 @@ final class IndependentFeatureTests {
         try{LocalStateStore clean=empty;
             byte[] invalid=new String(original,StandardCharsets.UTF_8).replace("\"version\":1","\"version\":2").getBytes(StandardCharsets.UTF_8);
             rejects(()->restore(clean,invalid,101),"invalid header committed inserted rows");check(empty.records(101).isEmpty(),"import rollback left earlier valid rows");
+            // Simulate a still-logged-in account becoming inactive during parsing and at commit.
+            for(int stopAfter:new int[]{1,2}){
+                try {
+                    clean.importBackup(new ByteArrayInputStream(original),clean.session(101),
+                            ()->clean.usage(101).accountEntries<stopAfter);
+                    throw new AssertionError("cancelled import committed after "+stopAfter+" rows");
+                }catch(IOException cancelled){
+                    check(clean.records(101).isEmpty()&&clean.usage(101).totalBytes==0,
+                            "cancelled import retained rows or stale totals");
+                }
+            }
             check(restore(empty,original,101)==2,"Unicode round trip count");
             check(empty.records(101).stream().anyMatch(r->r.text.equals("中文 🐈\nfirst")),"Unicode lost");
+            check(empty.save(row(202,-20,7,100,"isolated")),"other account insert failed");
+            check(empty.clearArchiveDialog(101,-20)==1&&empty.usage(101).accountEntries==1,
+                    "dialog cleanup affected the wrong rows");
+            check(restore(empty,original,101)==0&&!empty.save(row(101,-20,7,100,"late")),
+                    "dialog cleanup undone by an old backup or queued capture");
+            check(empty.clearArchive(101)==1&&empty.usage(101).accountEntries==0,
+                    "account cleanup left stale usage");
+            check(restore(empty,original,101)==0&&empty.usage(202).accountEntries==1,
+                    "account cleanup restored old messages or affected another account");
+            check(empty.save(row(101,-20,8,100,"中文 100%_"))&&empty.save(row(101,-20,9,100,"中文 ÉCOLE")),
+                    "cleanup blocked new messages");
+            check(empty.browse(101,"中文",0,1).get(0).id==9&&empty.browse(101,"中文",1,1).get(0).id==8,
+                    "Chinese search pagination failed");
+            check(empty.browse(101,"中文 école",0,10).size()==1&&empty.browse(101,"%_",0,10).size()==1,
+                    "Unicode case folding or literal wildcard search regressed");
+            android.os.CancellationSignal cancelled=new android.os.CancellationSignal();
+            cancelled.cancel();
+            try {clean.browse(101,"中文",0,1,cancelled);throw new AssertionError("stale query ran");}
+            catch(android.os.OperationCanceledException expected){checks++;}
+            LocalStateStore.Usage before=empty.usage(101);
+            check(empty.usage(101)==before&&before.accountEntries==2,"pagination totals not reused");
+            check(empty.save(new LocalStateStore.Record(101,-21,7,100,1001,"",new byte[512])),
+                    "new dialog insert failed");
+            check(empty.usage(101).accountBytes==before.accountBytes+512&&empty.usage(101).accountEntries==3,
+                    "capture left stale usage");
+            check(empty.topDialogs(101,1).get(0).dialog==-21,"largest dialog excluded by message count");
             empty.revokeAccount(101);empty.close();empty=new LocalStateStore(context,new File(dir,"import.db").toString());
             check(empty.records(101).isEmpty(),"persisted logout cleanup lost");
         }finally{empty.close();context.deleteDatabase(new File(dir,"import.db").toString());}
-        LocalStateStore full=new LocalStateStore(context,new File(dir,"full.db").toString());
+        // Use the isolated regression application's store so the production capture fast path runs.
+        LocalStateStore full=LocalData.store();
+        android.os.HandlerThread thread=new android.os.HandlerThread("capture-fixture");thread.start();
+        boolean archived=ConfigManager.durableDeletedMessages.isEnable(),retained=ConfigManager.showDeletedMessages.isEnable();
         try{
             byte[] large=new byte[LocalStateStore.MAX_PAYLOAD];
             for(int n=1;n<=15;n++)check(full.save(new LocalStateStore.Record(101,-99,n,100,1000,"x",large)),"bounded archive insert");
@@ -118,32 +158,38 @@ final class IndependentFeatureTests {
                 LocalData.lastIssue = previousIssue;
             }
             check(full.records(101).size()==15,"full archive silently evicted data");
-            check(full.isAtCapacity(),"capacity flag not set after byte budget overflow");
+            check(!full.isAtCapacity(),"one large copy blocked smaller captures");
             LocalStateStore.Usage usage=full.usage(101);
             check(usage.accountEntries==15&&usage.totalEntries==15,"archive usage count wrong");
             check(full.topDialogs(101,5).size()==1&&full.topDialogs(101,5).get(0).dialog==-99,"topDialogs missing");
-            check(full.clearArchiveDialog(101,-99)==15&&!full.isAtCapacity(),"dialog cleanup failed");
             check(LocalData.isEncryptedDialog(0x4000000000000001L)&&LocalData.isEncryptedDialog(1L<<32)
                     &&!LocalData.isEncryptedDialog(-100L)&&!LocalData.isEncryptedDialog(123L),"secret dialog mask wrong");
             rejects(()->full.save(new LocalStateStore.Record(101,-99,17,100,1000,"x",new byte[LocalStateStore.MAX_PAYLOAD+1])),"oversized payload accepted");
-        }finally{full.close();context.deleteDatabase(new File(dir,"full.db").toString());}
-        // Exercise the production capture with an isolated host row; never touches the user's host.
-        android.os.HandlerThread thread=new android.os.HandlerThread("capture-fixture");thread.start();
-        try{
             MessagesStorage host=new MessagesStorage(new android.os.Handler(thread.getLooper()));host.accountId=909;
             NativeByteBuffer data=new NativeByteBuffer();data.previous=new TLRPC.MessageData(55,-77,0,"capture fixture");
             ConfigManager.durableDeletedMessages.setEnable(true);ConfigManager.showDeletedMessages.setEnable(true);
             LocalData.capture(host,-77,55,data);CountDownLatch done=new CountDownLatch(1);MessageStorage.post(done::countDown);
             check(done.await(10,TimeUnit.SECONDS),"capture worker stalled");
             check(LocalData.store().records(909).size()==1&&!data.reused,"production capture missing or stole native buffer");
+            int remaining=(int)(LocalStateStore.MAX_BYTES-full.usage(101).totalBytes);
+            check(full.save(new LocalStateStore.Record(101,-99,18,100,1000,"",new byte[remaining]))
+                    &&full.isAtCapacity(),"true capacity did not stop captures");
+            check(full.clearArchiveDialog(101,-99)==16&&!full.isAtCapacity(),"dialog cleanup failed");
             data.previous=new TLRPC.MessageData(56,-77,0,"ephemeral");data.previous.ttl=10;
             LocalData.capture(host,-77,56,data);done=new CountDownLatch(1);CountDownLatch barrier=done;MessageStorage.post(barrier::countDown);check(done.await(10,TimeUnit.SECONDS),"ttl worker stalled");
             check(LocalData.store().records(909).size()==1,"ephemeral message archived");
             data.previous=new TLRPC.MessageData(57,-77,0,"ordinary auto-delete");data.previous.ttl_period=60;
             LocalData.capture(host,-77,57,data);CountDownLatch expiryDone=new CountDownLatch(1);MessageStorage.post(expiryDone::countDown);
             check(expiryDone.await(10,TimeUnit.SECONDS)&&LocalData.store().records(909).size()==1,"ordinary expiring message archived");
-            LocalData.store().revokeAccount(909);LocalData.store().finishAccountCleanup(909);
-        }finally{ConfigManager.durableDeletedMessages.setEnable(false);thread.quitSafely();}
+        }finally{
+            ConfigManager.durableDeletedMessages.setEnable(archived);
+            ConfigManager.showDeletedMessages.setEnable(retained);
+            thread.quitSafely();
+            for(long account:new long[]{101,909}){
+                full.revokeAccount(account);
+                full.finishAccountCleanup(account);
+            }
+        }
         return checks;
     }
 }

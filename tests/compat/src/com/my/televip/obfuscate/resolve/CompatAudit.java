@@ -22,8 +22,15 @@ public final class CompatAudit {
         List<String> errors = new ArrayList<>();
         Mapping roundtrip = Mapping.deserialize(mapping.serialize());
         if (!mapping.serialize().equals(roundtrip.serialize())) errors.add("Mapping roundtrip differs");
-        try { Mapping.deserialize("garbage"); errors.add("Corrupt mapping accepted"); }
-        catch (IllegalArgumentException expected) {}
+        String serialized = mapping.serialize();
+        int firstRow = serialized.indexOf('\n') + 1;
+        for (String bad : Arrays.asList("garbage", "TELEVIP_MAPPING_1\n", new Mapping().serialize(),
+                serialized.substring(0, firstRow),
+                serialized.substring(0, serialized.indexOf('\n', firstRow) + 1),
+                serialized.substring(0, firstRow + 2) + "!" + serialized.substring(firstRow + 3))) {
+            try { Mapping.deserialize(bad); errors.add("Corrupt mapping accepted"); }
+            catch (IllegalArgumentException expected) {}
+        }
         Mapping fingerprinted = new Resolver(index, TelegramFingerprints.owners()).fingerprintsOnly()
                 .resolve(TelegramFingerprints.all(), new Resolver.Report());
         compare(mapping.classes(), fingerprinted.classes(), errors);
@@ -117,7 +124,7 @@ public final class CompatAudit {
         if(FeatureShapeAudit.downloads(index,brokenDownloadAccount).isEmpty()) errors.add("Broken download account passed audit");
         List<String> privacyErrors=PrivacyProtocolAudit.check(index,mapping);
         errors.addAll(privacyErrors);
-        if(privacyErrors.isEmpty()) System.out.println("PRIVACY_PROTOCOL_PASS: 11 request decoders, 4 response constructors, 8 fields and 2 delegate interfaces");
+        if(privacyErrors.isEmpty()) System.out.println("PRIVACY_PROTOCOL_PASS: 11 request decoders, 5 request/response constructors, 23 fields and 2 delegate interfaces");
         Mapping brokenPrivacyResponse=Mapping.deserialize(mapping.serialize());
         brokenPrivacyResponse.classes.put("org.telegram.tgnet.TLRPC$TL_boolTrue","__missing__");
         if(PrivacyProtocolAudit.check(index,brokenPrivacyResponse).isEmpty()) errors.add("Broken local privacy response passed audit");

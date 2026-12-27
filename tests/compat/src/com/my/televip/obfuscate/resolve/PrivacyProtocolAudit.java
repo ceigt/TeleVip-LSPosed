@@ -61,6 +61,25 @@ final class PrivacyProtocolAudit {
                 descriptor(mapping, BASE + "TLRPC$InputPeer"), errors);
         for (String name : new String[]{"channel_id", "chat_id"})
             field(index, mapping, BASE + "TLRPC$InputPeer", "TLRPC$InputPeer", name, "J", errors);
+        // Audit both extraction of the suppressed range and the reply/reaction bound before dispatch.
+        constructor(index, mapping, BASE + "TLRPC$TL_messages_readDiscussion", false, errors);
+        field(index, mapping, BASE + "TLRPC$InputPeer", "TLRPC$InputPeer", "user_id", "J", errors);
+        for (String owner : new String[]{"TLRPC$TL_messages_readHistory", "TLRPC$TL_channels_readHistory"})
+            field(index, mapping, BASE + owner, owner, "max_id", "I", errors);
+        field(index, mapping, BASE + "TLRPC$TL_channels_readHistory", "TLRPC$TL_channels_readHistory", "channel",
+                descriptor(mapping, BASE + "TLRPC$InputChannel"), errors);
+        String discussion = "TLRPC$TL_messages_readDiscussion";
+        field(index, mapping, BASE + discussion, discussion, "peer", descriptor(mapping, BASE + "TLRPC$InputPeer"), errors);
+        for (String name : new String[]{"msg_id", "read_max_id"})
+            field(index, mapping, BASE + discussion, discussion, name, "I", errors);
+        for (String owner : new String[]{"TLRPC$TL_messages_sendReaction", "TLRPC$TL_messages_sendPaidReaction"})
+            field(index, mapping, BASE + owner, owner, "msg_id", "I", errors);
+        String reply = BASE + "TLRPC$InputReplyTo";
+        for (String owner : new String[]{"TLRPC$TL_messages_sendMessage", "TLRPC$TL_messages_sendMedia", "TLRPC$TL_messages_sendMultiMedia"})
+            field(index, mapping, BASE + owner, owner, "reply_to", descriptor(mapping, reply), errors);
+        field(index, mapping, reply, null, "monoforum_peer_id", descriptor(mapping, BASE + "TLRPC$InputPeer"), errors);
+        for (String name : new String[]{"top_msg_id", "reply_to_msg_id"})
+            field(index, mapping, reply, null, name, "I", errors);
         delegate(index, mapping, BASE + "RequestDelegate", false, errors);
         delegate(index, mapping, BASE + "RequestDelegateTimestamp", true, errors);
         return errors;

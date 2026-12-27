@@ -10,6 +10,8 @@ Run from the repository root in PowerShell:
 
 Omit `-Serial` to build only. `-Adb` defaults to `adb` on PATH. Each run creates an isolated output directory under `app/build/regression`. Device runs install the test package `org.televip.regression`, execute the suite, save `result.txt` and uninstall the test package. The suite uses its own application data; it does not read Telegram messages or log out Telegram accounts.
 
+The manual **Android regression** workflow runs the same suite on an isolated Android 16 emulator. It has read-only repository access, no production signing environment, and no Telegram account. The suite exercises startup retry, read receipt bounds, ambiguous invites, archive cleanup and cancellation, account changes during history cleanup, and optional formatter arguments. Emulator results do not verify LSPosed injection or live Telegram behavior on a phone.
+
 ## Coverage
 
 Thirteen groups cover:

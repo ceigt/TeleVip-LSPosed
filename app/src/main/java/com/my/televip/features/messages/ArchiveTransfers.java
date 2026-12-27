@@ -50,7 +50,8 @@ public final class ArchiveTransfers {
         private final AtomicBoolean cancelled=new AtomicBoolean();
         private final Set<Closeable> streams=new HashSet<>();
         private Job(long account,File file){this.account=account;this.file=file;SecureRandom random=new SecureRandom();random.nextBytes(key);random.nextBytes(iv);}
-        public void check()throws IOException{if(cancelled.get())throw new IOException("Archive operation cancelled");}
+        public boolean isCancelled(){return cancelled.get();}
+        public void check()throws IOException{if(isCancelled())throw new IOException("Archive operation cancelled");}
         private Cipher cipher(int mode)throws GeneralSecurityException{
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(mode,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,iv));return cipher;
         }

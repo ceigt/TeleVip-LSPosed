@@ -253,16 +253,23 @@ public class MessageDatabase extends SQLiteOpenHelper {
     }
 
     public List<Edit> getHistory(AccountSession session, long dialogId, int messageId) {
+        return getHistory(session, dialogId, messageId, MAX_EDITS_PER_MESSAGE);
+    }
+
+    /** Read only the most recent versions using the primary key, then return chronological order. */
+    public List<Edit> getHistory(AccountSession session, long dialogId, int messageId, int limit) {
         List<Edit> result = new ArrayList<>();
+        if (limit <= 0) return result;
         synchronized (sessionLock) {
             if (!currentLocked(session)) return result;
             try (Cursor cursor = getReadableDatabase().rawQuery(
                     "SELECT msg_count,message,message_date FROM messages"
-                            + " WHERE account_id=? AND dialog_id=? AND msg_id=? ORDER BY msg_count",
-                    key(session, dialogId, messageId))) {
+                            + " WHERE account_id=? AND dialog_id=? AND msg_id=? ORDER BY msg_count DESC LIMIT "
+                            + Math.min(limit, MAX_EDITS_PER_MESSAGE), key(session, dialogId, messageId))) {
                 while (cursor.moveToNext()) result.add(new Edit(cursor.getInt(0), cursor.getString(1), cursor.getLong(2)));
             }
         }
+        java.util.Collections.reverse(result);
         return result;
     }
 

@@ -57,6 +57,13 @@ final class AutoMuteTests {
             ((Delegate)p.args[1]).run(ok,null);idle(i);check(muted.size()==1,"repeat callback remuted");
             MethodHookParam failure=wrap(new Invite(),(Delegate)(response,error)->{},false);((Delegate)failure.args[1]).run(null,new Error());idle(i);check(muted.size()==1,"failed join muted");
             MethodHookParam challenge=wrap(new Invite(),(Delegate)(response,error)->{},false);((Delegate)challenge.args[1]).run(new TL(),null);idle(i);check(muted.size()==1,"web challenge treated as joined");
+            Joined ambiguous = new Joined();
+            ambiguous.updates.chats.add(new Chat(131));
+            ambiguous.updates.chats.add(new Chat(132));
+            MethodHookParam multi = wrap(new Invite(), (Delegate)(response,error)->{}, false);
+            ((Delegate)multi.args[1]).run(ambiguous,null);
+            idle(i);
+            check(muted.equals(Arrays.asList(-120L)), "invite muted unrelated active chats");
             Updates invited=new Updates();invited.chats.add(new Chat(121));Chat left=new Chat(122);left.left=true;invited.chats.add(left);
             long[] time={0};MethodHookParam timed=wrap(new Invite(),(Timed)(response,error,stamp)->time[0]=stamp,true);((Timed)timed.args[2]).run(invited,null,123456L);idle(i);
             check(time[0]==123456L&&muted.contains(-121L)&&!muted.contains(-122L),"timestamp/left-member handling");

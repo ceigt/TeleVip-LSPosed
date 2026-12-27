@@ -1,5 +1,9 @@
 package org.televip.regression;
 
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Instrumentation;
+import android.content.Intent;
 import android.os.Handler;
 import android.os.HandlerThread;
 import com.my.televip.Class.ClassLoad;
@@ -7,7 +11,9 @@ import com.my.televip.Class.ClassNames;
 import com.my.televip.Configs.ConfigManager;
 import com.my.televip.Database.MessageDatabase;
 import com.my.televip.compat.XposedBridge;
+import com.my.televip.features.messages.ArchiveUi;
 import com.my.televip.features.messages.SaveEditsHistory;
+import com.my.televip.features.ui.DisableNumberRounding;
 import com.my.televip.messages.MessageStorage;
 import com.my.televip.virtuals.messenger.MessagesStorage;
 import com.my.televip.virtuals.tgnet.TLRPC;
@@ -20,7 +26,19 @@ public final class Upstream15Tests {
         public TLRPC.MessageData messageOwner;
         public static long getDialogId(TLRPC.MessageData message) { return message.dialog; }
     }
-    public static class HostConfig { public long clientUserId=101; public void clearConfig() {} }
+    public static class HostConfig {
+        public static volatile int selectedAccount;
+        public long clientUserId;
+        public void clearConfig() {}
+        public static HostConfig getInstance(int slot) {
+            HostConfig account = new HostConfig();
+            account.clientUserId = slot == 0 ? 101 : 202;
+            return account;
+        }
+    }
+    public static class HostLocale {
+        public static String formatShortNumber(int[] output, int value) { return "original"; }
+    }
     public static class HostChat {
         public HostMessage selectedObject;
         public void fillMessageMenu(HostMessage message,ArrayList<?> icons,ArrayList<?> labels,ArrayList<?> options) {}
@@ -43,8 +61,87 @@ public final class Upstream15Tests {
     private static void old(MessagesStorage storage,int mid,long dialog,String text) {
         storage.database.history.put(mid+":"+dialog,new TLRPC.MessageData(mid,dialog,0,text));
     }
-    public static int run() throws Throwable {
+    private static void exactNumbers() throws Throwable {
+        Class<?> previous = ClassLoad.classes.put(ClassNames.LOCALE_CONTROLLER, HostLocale.class);
+        boolean enabled = ConfigManager.disableNumberRounding.isEnable();
+        try {
+            ConfigManager.disableNumberRounding.setEnable(true);
+            DisableNumberRounding.init();
+            java.lang.reflect.Method format = HostLocale.class.getMethod("formatShortNumber", int[].class, int.class);
+            check("1000".equals(XposedBridge.invoke(format, null, null, 1000)), "First null output broke formatting");
+            int[] rounded = {-1};
+            check("4321".equals(XposedBridge.invoke(format, null, rounded, 4321)) && rounded[0] == 4321,
+                    "First null output poisoned later result");
+            check("101".equals(XposedBridge.invoke(format, null, new int[0], 101)), "Empty output array failed");
+            ConfigManager.disableNumberRounding.setEnable(false);
+            check("original".equals(XposedBridge.invoke(format, null, rounded, 50)) && rounded[0] == 4321,
+                    "Disabled exact numbers changed host behavior");
+        } finally {
+            ConfigManager.disableNumberRounding.setEnable(enabled);
+            if (previous == null) ClassLoad.classes.remove(ClassNames.LOCALE_CONTROLLER);
+            else ClassLoad.classes.put(ClassNames.LOCALE_CONTROLLER, previous);
+        }
+    }
+
+    private static void click(Instrumentation instrument, int action, int account) {
+        instrument.runOnMainSync(() -> {
+            try {
+                AlertDialog dialog = ReadTimeMenuTests.box();
+                check(dialog != null && dialog.getButton(action) != null, "Missing history management dialog");
+                // Exercise the race between an account switch and the next window check.
+                HostConfig.selectedAccount = account;
+                dialog.getButton(action).performClick();
+            } catch (Exception error) { throw new IllegalStateException(error); }
+        });
+        instrument.waitForIdleSync();
+    }
+
+    private static void historyUi(Instrumentation instrument, MessageDatabase db, Handler handler) throws Exception {
+        MessageDatabase.AccountSession session = db.session(101);
+        char[] chars = new char[4096];
+        Arrays.fill(chars, 'z');
+        List<MessageDatabase.CapturedEdit> changes = new ArrayList<>();
+        for (int i = 1; i <= 60; i++) {
+            changes.add(new MessageDatabase.CapturedEdit(-100, 333, "version-" + i + ":" + new String(chars), System.currentTimeMillis()));
+        }
+        db.addMessages(session, changes);
+        drain(handler);
+        List<MessageDatabase.Edit> latest = db.getHistory(session, -100, 333, 50);
+        check(latest.size() == 50 && latest.get(0).number == 11 && latest.get(49).number == 60, "Wrong history page");
+        java.lang.reflect.Method format = SaveEditsHistory.class.getDeclaredMethod("formatHistory", List.class);
+        format.setAccessible(true);
+        String text = (String) format.invoke(null, latest);
+        check(text.startsWith("\u2026 \u00d7 ") && text.length() <= 131072 && !text.contains("version-11:"),
+                "Long edit history did not show omissions or respect budget");
+        check(text.contains("version-59:") && text.indexOf("version-59:") < text.indexOf("version-60:"),
+                "Recent versions missing or reversed");
+
+        HostConfig.selectedAccount = 0;
+        Activity activity = instrument.startActivitySync(new Intent(instrument.getTargetContext(), DialogTestActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            for (int slot : new int[]{1, 0}) {
+                HostConfig.selectedAccount = 0;
+                instrument.runOnMainSync(() -> SaveEditsHistory.manageHistory(activity));
+                drain(handler);
+                instrument.waitForIdleSync();
+                click(instrument, AlertDialog.BUTTON_NEGATIVE, 0);
+                click(instrument, AlertDialog.BUTTON_POSITIVE, slot);
+                drain(handler);
+                check(db.hasHistory(session, -100, 333) == (slot == 1), "Wrong account clear decision");
+                check(db.hasHistory(db.session(202), -100, 7), "Second account history was cleared");
+            }
+        } finally {
+            HostConfig.selectedAccount = 0;
+            ArchiveUi.dismissAccount(0);
+            instrument.waitForIdleSync();
+            instrument.runOnMainSync(activity::finish);
+        }
+    }
+
+    public static int run(Instrumentation instrument) throws Throwable {
         checks=0;
+        exactNumbers();
         checks+=com.my.televip.compat.StoryListsTest.run();
         ClassLoad.classes.put(ClassNames.USER_CONFIG,HostConfig.class);
         ClassLoad.classes.put(ClassNames.CHAT_ACTIVITY,HostChat.class);
@@ -120,6 +217,7 @@ public final class Upstream15Tests {
             old(first,21,-100,"regular-A");local=new TLRPC.MessageData(21,-100,1<<15,"scheduled-B");final TLRPC.MessageData scheduled=local;
             handler.post(()->{try{XposedBridge.invoke(localWrite,first,new ArrayList<Object>(Arrays.asList(scheduled)),false,false,0,false,1,0L);}catch(Throwable error){throw new AssertionError(error);}});
             drain(handler);check(db.getHistory(session,-100,21).isEmpty(),"Scheduled local write mixed into regular history");
+            historyUi(instrument, db, handler);
             for(com.my.televip.virtuals.SQLite.SQLiteCursor cursor:first.database.cursors) {
                 check(cursor.disposed,"History cursor leaked");
                 if(cursor.data.previous!=null)check(cursor.data.reused,"History byte buffer leaked");

@@ -63,8 +63,16 @@ public final class PriorityFixTests {
         check(connection.delivered.get()==0,"startup request not held");
         Method start=com.my.televip.MainHook.class.getDeclaredMethod("start");start.setAccessible(true);
         com.my.televip.MainHook main=new com.my.televip.MainHook();
-        instrumentation.runOnMainSync(()->{try {start.invoke(main);}catch(Exception e){throw new AssertionError(e);}});
-        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+        Method queue = com.my.televip.MainHook.class.getDeclaredMethod("queue", android.content.Context.class);
+        queue.setAccessible(true);
+        com.my.televip.obfuscate.RuntimeMappings.failedLaunches = 1;
+        instrumentation.runOnMainSync(()->{
+            try { queue.invoke(main, instrumentation.getTargetContext()); }
+            catch(Exception e) { throw new AssertionError(e); }
+        });
+        check(com.my.televip.TeleVip.starts.get()==0 && PrivacyStatus.hasIssues(),
+                "unavailable mapping scan did not trigger a visible retry");
+        long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(6);
         while(com.my.televip.TeleVip.starts.get()<3 && System.nanoTime()<until) Thread.sleep(20);
         check(com.my.televip.TeleVip.starts.get()==3,"privacy failure did not retry three times");
         Thread.sleep(100);

@@ -59,9 +59,10 @@ public final class RegressionInstrumentation extends Instrumentation {
             settingsCompatibility();
             dialogProtection();
             checks.addAndGet(com.my.televip.compat.FeatureSelectorsTest.run());
-            checks.addAndGet(Upstream15Tests.run());
+            checks.addAndGet(Upstream15Tests.run(this));
             checks.addAndGet(com.my.televip.compat.ProfileRenderTest.run());
             checks.addAndGet(IndependentFeatureTests.run(getTargetContext()));
+            checks.addAndGet(ReadAfterSendTests.run());
             checks.addAndGet(AutoMuteTests.run(this));
             checks.addAndGet(ServerPushTests.run());
             checks.addAndGet(TimeFeatureTests.run());
@@ -71,7 +72,7 @@ public final class RegressionInstrumentation extends Instrumentation {
             checks.addAndGet(ArchiveSafetyTests.run(getTargetContext()));
             checks.addAndGet(com.my.televip.features.telegram.TranslationTests.run());
             result.putString("regression", "PASS");
-            result.putString("stream", "TELEVIP_REGRESSION_PASS: 23 regression groups passed; " + checks.get() + " assertions\n");
+            result.putString("stream", "TELEVIP_REGRESSION_PASS: 24 regression groups passed; " + checks.get() + " assertions\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             result.putString("regression", "FAIL");

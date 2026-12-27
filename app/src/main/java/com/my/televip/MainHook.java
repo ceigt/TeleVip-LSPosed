@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class MainHook {
     private static final AtomicBoolean attached = new AtomicBoolean();
     private boolean started, queued, backgroundStarted;
+    private int mappingFailures;
     private int backgroundAttempts;
     private int attempts;
     private boolean retryScheduled;
@@ -77,16 +78,28 @@ public final class MainHook {
     }
     private void queue(Context activity) {
         if (activity == null || queued || attempts >= 3 || started && privacyReady()) return;
-        if(RuntimeMappings.isReady()) {start();return;}
+        if (RuntimeMappings.isReady()) {
+            if (mappingFailures > 0) PrivacyStatus.clear("mapping-start");
+            start();
+            return;
+        }
+        if (mappingFailures >= 3) { start(); return; }
         Context app = activity.getApplicationContext();
         if (app == null) app = activity;
-        queued=true;
+        queued = true;
         try {
-            RuntimeMappings.whenReady(app,()->{queued=false;start();});
+            if (RuntimeMappings.whenReady(app, () -> {
+                queued = false;
+                PrivacyStatus.clear("mapping-start");
+                start();
+            })) return;
         } catch (Throwable error) {
-            queued = false;
             Logger.e(error);
         }
+        queued = false;
+        PrivacyStatus.report("mapping-start", "Compatibility scanner unavailable");
+        if (++mappingFailures < 3) retry();
+        else start(); // Same real-name fallback as a failed scan. Never use a stale mapping.
     }
     private boolean privacyReady() {
         return ConfigManager.hideSeen != null && (!ConfigManager.isGhostMode() || GhostMode.isEnable);
