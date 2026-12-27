@@ -52,7 +52,9 @@
 
 ## 兼容情况
 
-当前发行的核验目标。
+[v26.12.27 预发布版](https://github.com/ceigt/TeleVip-LSPosed/releases/tag/v26.12.27) 已通过两版 Play APK 兼容检查和 Android 16 模拟器隔离回归，尚待真机验证。[查看变更与验证范围](docs/releases/26.12.27.md)。
+
+以下为稳定版 v26.12.14 的核验结果。
 
 | 项目 | 已验证范围 |
 | --- | --- |
