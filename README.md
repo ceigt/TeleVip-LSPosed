@@ -52,23 +52,23 @@
 
 ## 兼容情况
 
-[v26.12.27 预发布版](https://github.com/ceigt/TeleVip-LSPosed/releases/tag/v26.12.27) 已通过两版 Play APK 兼容检查和 Android 16 模拟器隔离回归，尚待真机验证。[查看变更与验证范围](docs/releases/26.12.27.md)。
+[v26.12.31 稳定版](https://github.com/ceigt/TeleVip-LSPosed/releases/tag/v26.12.31) 已适配 Google Play Telegram 13.5.0。
 
-以下为稳定版 v26.12.14 的核验结果。
+以下为稳定版 v26.12.31 的核验结果。
 
 | 项目 | 已验证范围 |
 | --- | --- |
 | Telegram 来源 | Google Play 官方版 |
 | Telegram 包名 | `org.telegram.messenger` |
-| Telegram 版本 | **13.4.6（74211）**，并复查 13.4.2（73941） |
+| Telegram 版本 | **13.5.0（74941）**，并复查 13.4.6（74211） |
 | 模块接口 | **libxposed API 102** |
 | 实机系统 | Android 16 |
 
 历史客户端适配代码仍保留。网站版 `org.telegram.messenger.web`、Beta 及其他第三方客户端未在本版完成认证；上游的支持列表不代表本分支的验证结果。Telegram 升级后，也需要重新核对对应版本。
 
-两个 Play APK 各通过 **562 个必需调用点**检查。Android 隔离回归通过 **23 组、3,157 项断言**。本版启用了消息归档与编辑历史数据库 WAL 与索引、新增归档及编辑历史容量管理界面、启动映射侧车缓存及热点钩子精简，并移除冗余 UI 依赖大幅缩小安装包体积。实机覆盖安装后，验证了冷启动缓存命中（`4 ms`）、零错误日志、设置入口、双库 WAL 及兼容状态诊断，模块配置保持一致。跨账号撤回和编辑尚未实机验证。
+两个 Play APK 各通过 **573 个必需调用点**检查。Android 16 实机隔离回归通过 **24 组、3,217 项断言**。已验证覆盖安装、首次启动和缓存启动、设置入口与搜索、公开频道菜单和编辑历史入口。远端回执、撤回、编辑等端到端场景尚未验证。
 
-[本次适配和验证记录](docs/releases/26.12.14.md) · [历史适配记录](docs/releases) · [兼容检查说明](tests/compat/README.md)
+[本次适配和验证记录](docs/releases/26.12.31.md) · [历史适配记录](docs/releases) · [兼容检查说明](tests/compat/README.md)
 
 ## 数据与备份
 
