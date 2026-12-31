@@ -12,6 +12,23 @@ import java.util.List;
 /** Match the protocol reader exactly, and replace answers only after the stream was consumed. */
 public final class AdResponseFilter {
     private AdResponseFilter() {}
+    // R8 can combine unrelated TL methods in one class. Both the send and the
+    // decode hooks must discriminate the instance, even with an exact class hit.
+    public static boolean isPromoRequest(Object request) {
+        if (request == null) return false;
+        Class<?> type = request.getClass();
+        try {
+            Method name = type.getDeclaredMethod("getName");
+            if (Modifier.isStatic(name.getModifiers()) || name.getReturnType() != String.class) return false;
+            name.setAccessible(true);
+            return "help.getPromoData".equals(name.invoke(request));
+        } catch (NoSuchMethodException legacy) {
+            return type.getName().equals("org.telegram.tgnet.TLRPC$TL_help_getPromoData");
+        } catch (ReflectiveOperationException | RuntimeException unknown) {
+            return false;
+        }
+    }
+
     public static Method reader(Class<?> request, Class<?> stream, Class<?> tlObject, Class<?> empty) {
         if (request == null || stream == null || tlObject == null || empty == null) return null;
         Method found = null;

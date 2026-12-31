@@ -19,7 +19,7 @@ public final class Play74941 {
         for (String[] pair : new String[][] {
                 {"TL_auth_sendCode","tcd"}, {"TL_codeSettings","flb"}, {"TL_messages_translateText","xrd"},
                 {"TL_messages_translateResult","c2d"}, {"TL_inputPeerSelf","stb"}, {"TL_help_appUpdate","iwc"},
-                {"TL_channels_joinChannel","wed"}, {"InputReplyTo","nub"}, {"TL_inputReplyToMessage","pub"},
+                {"TL_messages_importChatInvite","qod"}, {"TL_channels_joinChannel","wed"}, {"InputReplyTo","nub"}, {"TL_inputReplyToMessage","pub"},
                 {"ChatFull","pib"}, {"UserFull","lnc"}, {"TL_boolTrue","beb"}, {"Bool",TG+"TLEnumObject"}
         }) m.classes.put(TG + "TLRPC$" + pair[0], pair[1]);
         for (String owner : new String[]{"TL_account$initPasskeyLogin","TLRPC$TL_auth_sendCode","TLRPC$TL_codeSettings"})

@@ -17,6 +17,7 @@ import java.util.*;
 /** Complete ad requests with empty protocol responses instead of leaving callers pending. */
 public final class AdBlock {
     private static volatile boolean installed;
+    private static volatile Class<?> promoRequest;
     private static final Map<Class<?>,AdResponseFilter.EmptyResponse> responses=new java.util.concurrent.ConcurrentHashMap<>();
     private static final Set<Class<?>> reported=Collections.synchronizedSet(new HashSet<>());
     private static final Map<Integer,SharedPreferences> settings=new HashMap<>();
@@ -33,6 +34,7 @@ public final class AdBlock {
                 Class<?> req=ClassLoad.getClass("org.telegram.tgnet.TLRPC$"+requests[i]);
                 Class<?> res=ClassLoad.getClass("org.telegram.tgnet.TLRPC$"+empty[i]);
                 if(attempt.require(req) && attempt.require(res)) {
+                    if(i==2) promoRequest=req;
                     try { responses.put(req,AdResponseFilter.emptyResponse(res)); }
                     catch(Throwable error) {HookInstallation.failure();Logger.e(error);}
                 }
@@ -42,7 +44,8 @@ public final class AdBlock {
                     @Override protected void beforeMethod(MethodHookParam param) {
                         if(!enabled() || param.args[0]==null) return;
                         AdResponseFilter.EmptyResponse response=responses.get(param.args[0].getClass());
-                        if(response==null) return;
+                        if(response==null || (param.args[0].getClass()==promoRequest
+                                && !AdResponseFilter.isPromoRequest(param.args[0]))) return;
                         try {
                             Object result=response.create();
                             if(result.getClass().getName().equals(Obfuscate.getClassName("org.telegram.tgnet.TLRPC$TL_help_promoDataEmpty")))
@@ -87,7 +90,7 @@ public final class AdBlock {
                             ClassLoad.getClass("org.telegram.tgnet.InputSerializedData"),
                             ClassLoad.getClass(ClassNames.TL_OBJECT), res), new BaseMethodHook() {
                         @Override protected void afterMethod(MethodHookParam param) {
-                            if(param.hasThrowable()) return;
+                            if(param.hasThrowable() || (promo && !AdResponseFilter.isPromoRequest(param.thisObject))) return;
                             try {
                                 Object original=param.getResult();
                                 Object filtered=AdResponseFilter.answer(original,emptyFactory,enabled());

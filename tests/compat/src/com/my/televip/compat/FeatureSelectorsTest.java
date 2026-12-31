@@ -48,6 +48,11 @@ public final class FeatureSelectorsTest {
     }
     public static class Other extends TL {public Other() {}}
     public static class Stream {}
+    public static class SharedRequest {
+        final String name;
+        SharedRequest(String name) {this.name=name;}
+        public String getName() {return name;}
+    }
     public static class Request {public TL deserializeResponse(Stream stream, int id, boolean strict) {return new Other();}}
     public static class WrongRequest {public TL deserializeResponse(Object stream, int id, boolean strict) {return new Other();}}
     public static class StaticRequest {public static TL deserializeResponse(Stream stream, int id, boolean strict) {return new Other();}}
@@ -67,6 +72,10 @@ public final class FeatureSelectorsTest {
         check(MediaHookSelector.find(WrongChat.class,"reversed",false,Message.class,boolean.class)==null);
         check(MediaHookSelector.find(AmbiguousChat.class,"delete",true,Message.class)==null);
         check(MediaHookSelector.find(null,"delete",true,Message.class)==null);
+        check(AdResponseFilter.isPromoRequest(new SharedRequest("help.getPromoData")));
+        check(!AdResponseFilter.isPromoRequest(new SharedRequest("account.getAuthorizations")));
+        check(!AdResponseFilter.isPromoRequest(new SharedRequest("messages.getAllDrafts")));
+        check(!AdResponseFilter.isPromoRequest(new Request()));
         check(AdResponseFilter.reader(Request.class,Stream.class,TL.class,Empty.class)!=null);
         check(AdResponseFilter.reader(WrongRequest.class,Stream.class,TL.class,Empty.class)==null);
         check(AdResponseFilter.reader(StaticRequest.class,Stream.class,TL.class,Empty.class)==null);
