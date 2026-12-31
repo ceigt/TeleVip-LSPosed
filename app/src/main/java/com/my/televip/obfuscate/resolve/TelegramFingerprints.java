@@ -27,7 +27,7 @@ import java.util.Map;
  */
 public final class TelegramFingerprints {
 
-    public static final int VERSION = 39;
+    public static final int VERSION = 40;
 
     private TelegramFingerprints() {
     }

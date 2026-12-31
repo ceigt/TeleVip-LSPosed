@@ -46,6 +46,8 @@ PLATFORM = {('android.app.Activity', 'onActivityResult'), ('android.app.Activity
 
 def classify(row, package):
     status, kind, owner, member, source, *_ = row
+    if (kind, owner, member, source) == ('F', 'FileLoadOperation', 'maxCdnParts', 'virtuals/messenger/FileLoadOperation.java'):
+        return 'ROUTE', 'FeatureShapeAudit checks writable CDN counter or exact Play 74941 three-field write set'
     if source == 'features/other/TelePremium.java' and kind == 'M' and owner == 'FileLoadOperation' and member in {'updateDownloadByteBudget', 'startSJZ'}:
         return 'ROUTE', '13.1.1 budget helper or older start policy required by FeatureShapeAudit; every direct download Premium caller must match the selected scope'
     if package == PLAY:

@@ -59,6 +59,11 @@ public final class DexIndex {
 
     /** Loads classes.dex, classes2.dex, ... from an APK, in the order the runtime would. */
     public static DexIndex fromApk(File apk) throws IOException {
+        return fromApk(apk, null);
+    }
+
+    /** Reuse the digest already computed for the runtime mapping cache. */
+    public static DexIndex fromApk(File apk, String sha256) throws IOException {
         List<DexFile> result = new ArrayList<>();
         try (ZipFile zip = new ZipFile(apk)) {
             for (int n = 1; ; n++) {
@@ -71,7 +76,25 @@ public final class DexIndex {
             }
         }
         if (result.isEmpty()) throw new IOException("no classes.dex in " + apk);
-        return new DexIndex(result);
+        DexIndex index = new DexIndex(result);
+        index.source = apk;
+        index.digest = sha256;
+        return index;
+    }
+
+    private File source;
+    private String digest;
+    public synchronized String sourceSha256() {
+        if (source == null) return "";
+        if (digest != null) return digest;
+        try (InputStream in = new java.io.FileInputStream(source)) {
+            java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[65536];
+            for (int n; (n = in.read(buf)) >= 0;) sha.update(buf, 0, n);
+            StringBuilder hex = new StringBuilder();
+            for (byte b : sha.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+            return digest = hex.toString();
+        } catch (Exception unavailable) { return ""; }
     }
 
     private static byte[] readAll(InputStream in, long sizeHint) throws IOException {

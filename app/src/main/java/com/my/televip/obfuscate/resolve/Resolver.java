@@ -113,6 +113,7 @@ public final class Resolver {
         // Anything still waiting depends on a symbol that never resolved.
         for (Symbol symbol : pending) report.outcomes.put(symbol.id(), Outcome.UNRESOLVED);
         pendingFields.clear();
+        Play74941.apply(index, mapping);
         return mapping;
     }
 

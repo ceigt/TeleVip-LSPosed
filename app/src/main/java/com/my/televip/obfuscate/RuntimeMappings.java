@@ -112,7 +112,7 @@ public final class RuntimeMappings {
             }
             if (mapping == null) {
                 Resolver.Report report = new Resolver.Report();
-                mapping = new Resolver(DexIndex.fromApk(apk), TelegramFingerprints.owners())
+                mapping = new Resolver(DexIndex.fromApk(apk, digest), TelegramFingerprints.owners())
                         .resolve(TelegramFingerprints.all(), report);
                 summary = "resolved=" + mapping.size() + ", ambiguous=" + report.count(Resolver.Outcome.AMBIGUOUS)
                         + ", missing=" + report.count(Resolver.Outcome.UNRESOLVED);

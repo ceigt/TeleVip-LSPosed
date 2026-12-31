@@ -36,7 +36,8 @@ public final class MainHook {
     public void handleLoadPackage(String packageName, ClassLoader loader, ApplicationInfo appInfo) {
         if (!ClientManager.containsPackage(packageName,loader) || !attached.compareAndSet(false,true)) return;
         Utils.classLoader=loader;Utils.pkgName=packageName;
-        if ("org.telegram.messenger".equals(packageName))
+        if ("org.telegram.messenger".equals(packageName)
+                && com.my.televip.compat.XposedHelpers.findClassIfExists("org.telegram.tgnet.TLMethod", loader) == null)
             com.my.televip.features.telegram.TelegramIdentity.installEarly(loader);
         BootstrapRequests.install(loader);
         BootstrapRequests.startWatchdog();
@@ -113,6 +114,8 @@ public final class MainHook {
         }, 1000);
     }
     private void start() {
+        if ("org.telegram.messenger".equals(Utils.pkgName) && RuntimeMappings.isReady())
+            com.my.televip.features.telegram.TelegramIdentity.installEarly(Utils.classLoader);
         if (started && privacyReady() || attempts >= 3) return;
         boolean background = Utils.getCurrentActivity() == null;
         if (background) {

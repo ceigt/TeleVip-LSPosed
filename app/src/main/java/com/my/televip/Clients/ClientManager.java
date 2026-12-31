@@ -3,6 +3,8 @@ package com.my.televip.Clients;
 import com.my.televip.Class.ClassLoad;
 import com.my.televip.Class.ClassNames;
 import com.my.televip.utils.Utils;
+import com.my.televip.obfuscate.RuntimeMappings;
+import com.my.televip.obfuscate.resolve.Play74941;
 
 public class ClientManager {
 
@@ -101,8 +103,9 @@ public class ClientManager {
 
         Client client = getCurrent();
 
-        return client != null &&
-                client.isTgnetObfuscated();
+        // Play 74941 retains some request names but renames reads, reactions and updates.
+        return client != null && (client.isTgnetObfuscated()
+                || (client == Client.Telegram && Play74941.SHA.equals(RuntimeMappings.apkDigest())));
 
     }
 

@@ -35,7 +35,7 @@ $production = @(
     'features/ui/HijriDate.java', 'features/ui/DisableChannelSwipeBack.java', 'virtuals/ui/ChatActivity.java',
     'settings/TelegramSettingsCompat.java', 'settings/Android16Switch.java',
     'MainHook.java', 'obfuscate/BootstrapRequests.java', 'obfuscate/StartupRequestQueue.java', 'obfuscate/StartupDispatchSelector.java',
-    'diagnostics/PrivacyStatus.java', 'features/ghostMode/PrivacyProtection.java', 'features/ghostMode/PrivacyRequestKind.java',
+    'diagnostics/PrivacyStatus.java', 'features/ghostMode/PrivacyProtection.java', 'features/ghostMode/ProtocolObjects.java', 'features/ghostMode/PrivacyRequestKind.java',
     'features/ghostMode/PrivacyCallbacks.java', 'features/otherFeatures/AlwaysSaveMedia.java', 'features/media/MediaOpenScope.java',
     'features/media/MediaHookSelector.java', 'features/media/MediaPathOverride.java', 'features/ui/AdResponseFilter.java',
     'features/messages/SaveEditsHistory.java', 'application/AndroidUtilities.java', 'features/telegram/GoogleTranslateTransport.java',

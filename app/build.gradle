@@ -9,8 +9,8 @@ android {
         applicationId "org.televip"
         minSdk 27
         targetSdk 36
-        versionCode 377
-        versionName "26.12.27"
+        versionCode 378
+        versionName "26.12.31"
 
         def verifiedPlayFile = rootProject.file("tests/compat/verified-play.json")
         def verifiedPlaySha = ""

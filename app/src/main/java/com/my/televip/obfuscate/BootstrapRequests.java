@@ -29,7 +29,8 @@ public final class BootstrapRequests {
     }
     public static void install(ClassLoader loader) {
         Class<?> manager=XposedHelpers.findClassIfExists("org.telegram.tgnet.ConnectionsManager",loader);
-        Class<?> request=XposedHelpers.findClassIfExists("org.telegram.tgnet.TLObject",loader);
+        Class<?> request=XposedHelpers.findClassIfExists("org.telegram.tgnet.TLMethod",loader);
+        if (request == null) request=XposedHelpers.findClassIfExists("org.telegram.tgnet.TLObject",loader);
         if(manager==null || request==null) {
             com.my.televip.diagnostics.PrivacyStatus.report("bootstrap", "Startup request gate unavailable on this client");return;
         }

@@ -18,6 +18,20 @@ final class FeatureShapeAudit {
             Set<String> parameters = new HashSet<>();
             for (String[] spec : new String[][]{{"downloadChunkSizeBig", "I"}, {"maxCdnParts", "I"},
                     {"maxDownloadRequests", "IB"}, {"maxDownloadRequestsBig", "IB"}}) {
+                if (spec[0].equals("maxCdnParts") && Play74941.matches(index)) {
+                    // This exact APK writes only chunk size and two request limits.
+                    Set<String> writes = new HashSet<>();
+                    for (DexClass.Method method : download.methodsNamed(mapping.resolveMethod("FileLoadOperation","updateParams")))
+                        method.scan(new CodeScanner.Visitor() {
+                            public void field(int op, int id, boolean write) {
+                                if (write && download.dex.fieldClass(id).equals(download.descriptor))
+                                    writes.add(download.dex.fieldName(id));
+                            }
+                        });
+                    if (!writes.equals(new HashSet<>(Arrays.asList("o","p","q"))))
+                        errors.add("Unexpected Play download policy writes");
+                    continue;
+                }
                 String name = mapping.resolveField("FileLoadOperation", spec[0]);
                 downloadField(download, name, spec[1], errors);
                 DexClass.Field field = download == null || name == null ? null : download.fieldNamed(name);
@@ -44,13 +58,13 @@ final class FeatureShapeAudit {
             DexClass response=cls(index,mapping,"org.telegram.tgnet.TLRPC$"+responses[i]);
             int readers=0,constructors=0;
             if(request!=null && response!=null) {
-                for(DexClass.Method m:request.methods) if(m.name().equals("deserializeResponse") && !m.isStatic()
+                for(DexClass.Method m:request.methods) if((m.name().equals("deserializeResponse") || m.name().equals("deserializeResponseT")) && !m.isStatic()
                         && (m.accessFlags&0x40)==0 && Arrays.equals(m.parameterTypes(),new String[]{stream,"I","Z"})
                         && subtype(index,m.returnType(),tl,new HashSet<>())
                         && subtype(index,response.descriptor,m.returnType(),new HashSet<>())) readers++;
                 for(DexClass.Method m:response.methods) if(m.isConstructor() && !m.isStatic() && m.parameterTypes().length==0) constructors++;
             }
-            if(readers!=1 || constructors!=1) errors.add("Invalid ad response reader/constructor: "+requests[i]);
+            if(readers!=1 || (constructors!=1 && !PrivacyProtocolAudit.stripped(index,response))) errors.add("Invalid ad response reader/constructor: "+requests[i]);
         }
         DexClass controller=cls(index,mapping,"org.telegram.messenger.MessagesController");
         String cache=mapping.resolveMethod("MessagesController","getSponsoredMessages");int count=0;
@@ -159,11 +173,11 @@ final class FeatureShapeAudit {
         String field = mapping.resolveField("SharedConfig","pendingAppUpdate");
         DexClass.Field update = shared == null || field == null ? null : shared.fieldNamed(field);
         boolean pending = update != null && update.isStatic()
-                && update.type().equals("Lorg/telegram/tgnet/TLRPC$TL_help_appUpdate;")
+                && update.type().equals(descriptor(mapping,"org.telegram.tgnet.TLRPC$TL_help_appUpdate"))
                 && exact(index,mapping,"SharedConfig","loadConfig","V");
         boolean oldUpdate = exact(index,mapping,"SharedConfig","isAppUpdateAvailable","Z")
-                && (exact(index,mapping,"SharedConfig","setNewAppVersionAvailable","Z","Lorg/telegram/tgnet/TLRPC$TL_help_appUpdate;")
-                    || exact(index,mapping,"SharedConfig","setNewAppVersionAvailable","V","Lorg/telegram/tgnet/TLRPC$TL_help_appUpdate;"));
+                && (exact(index,mapping,"SharedConfig","setNewAppVersionAvailable","Z",descriptor(mapping,"org.telegram.tgnet.TLRPC$TL_help_appUpdate"))
+                    || exact(index,mapping,"SharedConfig","setNewAppVersionAvailable","V",descriptor(mapping,"org.telegram.tgnet.TLRPC$TL_help_appUpdate")));
         if (!pending && !oldUpdate) errors.add("Missing update suppression route");
         return errors;
     }

@@ -50,6 +50,8 @@ public final class TelegramExtrasAudit {
     };
     private static String descriptor(Mapping map, String type) {
         if (!type.startsWith("@")) return type;
+        if (type.equals("@TLObject") && map.resolveParameters("sendRequestInternal") != null)
+            return "L"+map.resolveParameters("sendRequestInternal")[0].replace('.','/')+";";
         String canonical = TelegramFingerprints.owners().get(type.substring(1));
         if (canonical == null && (type.equals("@InputSerializedData") || type.equals("@OutputSerializedData"))) canonical = "org.telegram.tgnet." + type.substring(1);
         String name = canonical == null ? null : map.resolveClass(canonical);
@@ -79,7 +81,8 @@ public final class TelegramExtrasAudit {
                 if (earlyIdentityRequest(spec[0])) {
                     fit &= method.name().equals("serializeToStream")
                             && Arrays.equals(params, new String[]{"Lorg/telegram/tgnet/OutputSerializedData;"})
-                            && type.javaName().equals(TelegramFingerprints.owners().get(spec[0]));
+                            && (type.javaName().equals(TelegramFingerprints.owners().get(spec[0]))
+                            || (Play74941.matches(index) && type.javaName().equals(spec[0].equals("TL_account$initPasskeyLogin") ? "mcd" : "tcd")));
                 }
                 if (fit && method.isStatic() == spec[0].equals("BuildVars")) matches++;
             }

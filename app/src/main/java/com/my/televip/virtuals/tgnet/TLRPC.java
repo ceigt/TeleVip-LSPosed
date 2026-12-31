@@ -184,7 +184,7 @@ public class TLRPC {
 
         public TL_messages_affectedMessages()
         {
-            this.instance = XposedHelpers.newInstance(ClassLoad.getClass(ClassNames.TL_MESSAGES_AFFECTED));
+            this.instance = com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass(ClassNames.TL_MESSAGES_AFFECTED));
         }
         public TL_messages_affectedMessages(Object instance)
         {
@@ -217,7 +217,7 @@ public class TLRPC {
 
         public TL_channels_readHistory()
         {
-            this.instance = XposedHelpers.newInstance(ClassLoad.getClass(ClassNames.TL_CHANNELS_READ_HISTORY));
+            this.instance = com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass(ClassNames.TL_CHANNELS_READ_HISTORY));
         }
         public TL_channels_readHistory(Object instance)
         {
@@ -242,7 +242,7 @@ public class TLRPC {
 
         public TL_messages_readHistory()
         {
-            this.instance = XposedHelpers.newInstance(ClassLoad.getClass(ClassNames.TL_MESSAGES_READ_HISTORY));
+            this.instance = com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass(ClassNames.TL_MESSAGES_READ_HISTORY));
         }
 
         public TL_messages_readHistory(Object instance)

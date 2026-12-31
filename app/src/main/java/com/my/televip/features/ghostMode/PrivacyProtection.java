@@ -130,10 +130,10 @@ public final class PrivacyProtection {
             if (kind == PrivacyRequestKind.STORY_READ) {
                 response = XposedHelpers.newInstance(ClassLoad.getClass("org.telegram.tgnet.Vector"), new Object[]{null});
             } else if (kind == PrivacyRequestKind.READ_DIALOG || kind == PrivacyRequestKind.READ_PRIVATE) {
-                response = XposedHelpers.newInstance(ClassLoad.getClass(ClassNames.TL_MESSAGES_AFFECTED));
+                response = com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass(ClassNames.TL_MESSAGES_AFFECTED));
                 XposedHelpers.setIntField(response, Obfuscate.getFieldName("TLRPC$TL_messages_affectedMessages", "pts"), -1);
                 XposedHelpers.setIntField(response, Obfuscate.getFieldName("TLRPC$TL_messages_affectedMessages", "pts_count"), 0);
-            } else response = XposedHelpers.newInstance(ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_boolTrue"));
+            } else response = com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_boolTrue"));
             dispatch(callback, response, null, normal == null);
         } catch (Throwable failure) {
             PrivacyStatus.report("completion", "Local privacy response unavailable; request remains suppressed");

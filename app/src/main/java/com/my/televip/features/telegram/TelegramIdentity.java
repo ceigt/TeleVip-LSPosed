@@ -38,8 +38,9 @@ public final class TelegramIdentity {
                 throw new NoSuchMethodException("Unexpected native_init");
             }
             Class<?> stream = Class.forName("org.telegram.tgnet.OutputSerializedData", false, loader);
-            hookSerializer(loader, stream, "org.telegram.tgnet.TLRPC$TL_auth_sendCode");
-            hookSerializer(loader, stream, "org.telegram.tgnet.tl.TL_account$initPasskeyLogin");
+            com.my.televip.obfuscate.resolve.Mapping mapping = com.my.televip.obfuscate.RuntimeMappings.active();
+            hookSerializer(loader, stream, mapped(mapping, "org.telegram.tgnet.TLRPC$TL_auth_sendCode"));
+            hookSerializer(loader, stream, mapped(mapping, "org.telegram.tgnet.tl.TL_account$initPasskeyLogin"));
             HMethod.hookMethod(nativeInit, new BaseMethodHook() {
                 @Override protected void beforeMethod(MethodHookParam call) {
                     ApiIdentity configured = currentIdentity();
@@ -48,6 +49,11 @@ public final class TelegramIdentity {
             });
             earlyInstalled = attempt.isComplete();
         } catch (Throwable error) { Logger.e(error); }
+    }
+
+    private static String mapped(com.my.televip.obfuscate.resolve.Mapping mapping, String source) {
+        String name = mapping.resolveClass(source);
+        return name == null ? source : name;
     }
 
     private static void hookSerializer(ClassLoader loader, Class<?> stream, String name)

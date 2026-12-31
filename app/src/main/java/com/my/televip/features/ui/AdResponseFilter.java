@@ -16,7 +16,7 @@ public final class AdResponseFilter {
         if (request == null || stream == null || tlObject == null || empty == null) return null;
         Method found = null;
         for (Method method : request.getDeclaredMethods()) {
-            if (!method.getName().equals("deserializeResponse") || Modifier.isStatic(method.getModifiers())
+            if (!(method.getName().equals("deserializeResponse") || method.getName().equals("deserializeResponseT")) || Modifier.isStatic(method.getModifiers())
                     || method.isBridge() || !tlObject.isAssignableFrom(method.getReturnType())
                     || !method.getReturnType().isAssignableFrom(empty)
                     || !Arrays.equals(method.getParameterTypes(), new Class<?>[]{stream, int.class, boolean.class})) continue;
@@ -50,7 +50,7 @@ public final class AdResponseFilter {
                 return;
             }
             // R8 may retain a response type for instanceof checks but remove all constructors.
-            // Restrict this escape hatch to the empty ad types selected by the caller.
+            // Restrict this escape hatch to the audited empty responses and field-only read requests.
             Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
             Field singleton = unsafeType.getDeclaredField("theUnsafe");
             singleton.setAccessible(true);

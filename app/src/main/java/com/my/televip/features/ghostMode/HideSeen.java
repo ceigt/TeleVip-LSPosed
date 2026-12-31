@@ -38,7 +38,7 @@ public class HideSeen {
             boolean affected = isTLMessagesReadHistoryRequest(request)
                     || request.getClass().equals(ClassLoad.getClass(ClassNames.TL_MESSAGES_READ_MESSAGE_CONTENTS));
             Object response = affected ? fakeRes.getTL_messages_affectedMessages()
-                    : XposedHelpers.newInstance(ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_boolTrue"));
+                    : com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_boolTrue"));
             RequestDelegate onComplete = new RequestDelegate(onCompleteOrig);
             Utilities.getStageQueue().postRunnable(() -> {
                 try {
@@ -236,6 +236,8 @@ public class HideSeen {
         else return null;
         Object reply = XposedHelpers.getObjectField(request, field);
         if (reply == null) return previous.forMessage(0, 0);
+        if (com.my.televip.obfuscate.resolve.Play74941.SHA.equals(com.my.televip.obfuscate.RuntimeMappings.apkDigest())
+                && !ClassLoad.getClass("org.telegram.tgnet.TLRPC$TL_inputReplyToMessage").isInstance(reply)) return null;
         if (XposedHelpers.getObjectField(reply, "monoforum_peer_id") != null) return null;
         return previous.forMessage(XposedHelpers.getIntField(reply, "top_msg_id"),
                 XposedHelpers.getIntField(reply, "reply_to_msg_id"));
@@ -255,7 +257,7 @@ public class HideSeen {
             if (group ? !ConfigManager.hideSeenChannel.isEnable() : !ConfigManager.hideSeenPrivateChat.isEnable()) return;
             int messageId = receipt.maxId;
             if (receipt.topic > 0) {
-                requestObject = XposedHelpers.newInstance(ClassLoad.getClass(ClassNames.TL_MESSAGES_READ_DISCUSSION));
+                requestObject = com.my.televip.features.ghostMode.ProtocolObjects.create(ClassLoad.getClass(ClassNames.TL_MESSAGES_READ_DISCUSSION));
                 XposedHelpers.setObjectField(requestObject, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "peer"), peer.getInputPeer());
                 XposedHelpers.setIntField(requestObject, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "msg_id"), receipt.topic);
                 XposedHelpers.setIntField(requestObject, Obfuscate.getFieldName("TLRPC$TL_messages_readDiscussion", "read_max_id"), messageId);

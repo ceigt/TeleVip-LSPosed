@@ -38,6 +38,11 @@ final class PrivacyProtocolAudit {
                     @Override public void invoke(int opcode, int called) {
                         DexFile dex = method.owner.dex;
                         // Require a decode call taking this stream, constructor id and exception flag.
+                        if (Play74941.matches(index) && expected.equals("Lorg/telegram/tgnet/TLEnumObject;")
+                                && dex.methodClass(called).equals(expected) && dex.methodName(called).equals("TLdeserialize")
+                                && dex.protoReturnType(dex.methodProto(called)).equals(expected)
+                                && Arrays.equals(dex.protoParameters(dex.methodProto(called)), new String[]{stream,"I","Z","Lorg/telegram/tgnet/Vector$TLDeserializer;"}))
+                            match[0] = true;
                         if (dex.protoReturnType(dex.methodProto(called)).equals(expected)
                                 && Arrays.equals(dex.protoParameters(dex.methodProto(called)), new String[]{stream, "I", "Z"}))
                             match[0] = true;
@@ -47,7 +52,17 @@ final class PrivacyProtocolAudit {
             }
             if (!decoded) errors.add("Privacy response decoder differs: " + source);
         }
-        constructor(index, mapping, BASE + "TLRPC$TL_boolTrue", false, errors);
+        if (Play74941.matches(index)) {
+            DexClass truth = cls(index,mapping,BASE+"TLRPC$TL_boolTrue");
+            DexClass wrapper = index.findClass(BASE+"TLEnumObject");
+            if (truth == null || !"Ljava/lang/Enum;".equals(truth.superclass)
+                    || truth.fieldNamed("constructor") == null || !truth.fieldNamed("constructor").type().equals("I")
+                    || !Arrays.asList(truth.interfaces).contains("Lorg/telegram/tgnet/TLEnum;")
+                    || !hasTrueConstant(truth)
+                    || wrapper == null || wrapper.methodsNamed("<init>").stream().noneMatch(m ->
+                        Arrays.equals(m.parameterTypes(),new String[]{"Lorg/telegram/tgnet/TLEnum;"})))
+                errors.add("Missing Play Boolean enum response");
+        } else constructor(index, mapping, BASE + "TLRPC$TL_boolTrue", false, errors);
         constructor(index, mapping, BASE + "TLRPC$TL_messages_affectedMessages", false, errors);
         constructor(index, mapping, BASE + "TLRPC$TL_error", false, errors);
         constructor(index, mapping, BASE + "Vector", true, errors);
@@ -63,6 +78,10 @@ final class PrivacyProtocolAudit {
             field(index, mapping, BASE + "TLRPC$InputPeer", "TLRPC$InputPeer", name, "J", errors);
         // Audit both extraction of the suppressed range and the reply/reaction bound before dispatch.
         constructor(index, mapping, BASE + "TLRPC$TL_messages_readDiscussion", false, errors);
+        if (Play74941.matches(index)) {
+            constructor(index,mapping,BASE+"TLRPC$TL_messages_readHistory",false,errors);
+            constructor(index,mapping,BASE+"TLRPC$TL_channels_readHistory",false,errors);
+        }
         field(index, mapping, BASE + "TLRPC$InputPeer", "TLRPC$InputPeer", "user_id", "J", errors);
         for (String owner : new String[]{"TLRPC$TL_messages_readHistory", "TLRPC$TL_channels_readHistory"})
             field(index, mapping, BASE + owner, owner, "max_id", "I", errors);
@@ -78,11 +97,28 @@ final class PrivacyProtocolAudit {
         for (String owner : new String[]{"TLRPC$TL_messages_sendMessage", "TLRPC$TL_messages_sendMedia", "TLRPC$TL_messages_sendMultiMedia"})
             field(index, mapping, BASE + owner, owner, "reply_to", descriptor(mapping, reply), errors);
         field(index, mapping, reply, null, "monoforum_peer_id", descriptor(mapping, BASE + "TLRPC$InputPeer"), errors);
-        for (String name : new String[]{"top_msg_id", "reply_to_msg_id"})
-            field(index, mapping, reply, null, name, "I", errors);
+        field(index,mapping,reply,null,"reply_to_msg_id","I",errors);
+        String concrete = Play74941.matches(index) ? BASE+"TLRPC$TL_inputReplyToMessage" : reply;
+        field(index,mapping,concrete,null,"top_msg_id","I",errors);
+        if (!concrete.equals(reply) && !index.extendsClass(descriptor(mapping, concrete), descriptor(mapping,reply)))
+            errors.add("Invalid concrete reply type");
         delegate(index, mapping, BASE + "RequestDelegate", false, errors);
         delegate(index, mapping, BASE + "RequestDelegateTimestamp", true, errors);
         return errors;
+    }
+    private static boolean hasTrueConstant(DexClass truth) {
+        boolean[] found = new boolean[2];
+        for (DexClass.Method m : truth.methodsNamed("<clinit>")) m.scan(new CodeScanner.Visitor() {
+            public void constant(long value) { if ((int)value == 0x997275b5) found[0] = true; }
+            public void string(int id) { if ("boolTrue".equals(truth.dex.string(id))) found[1] = true; }
+        });
+        return found[0] && found[1];
+    }
+    static boolean stripped(DexIndex index, DexClass type) {
+        return Play74941.matches(index) && type != null && !type.isAbstract() && !type.isInterface()
+                && type.methodsNamed("<init>").isEmpty()
+                && Arrays.asList("rxc","yod","bpd","yed","s1d","ivc").contains(type.javaName())
+                && index.extendsClass(type.descriptor,"Lorg/telegram/tgnet/TLObject;");
     }
     private static void constructor(DexIndex index, Mapping mapping, String source, boolean nullableArgument, List<String> errors) {
         DexClass type = cls(index, mapping, source);
@@ -92,7 +128,7 @@ final class PrivacyProtocolAudit {
             if (m.isConstructor() && !m.isStatic() && (nullableArgument
                     ? p.length == 1 && (p[0].startsWith("L") || p[0].startsWith("[")) : p.length == 0)) count++;
         }
-        if (count != 1) errors.add("Privacy response constructor unavailable/ambiguous: " + source);
+        if (count != 1 && !stripped(index,type)) errors.add("Privacy response constructor unavailable/ambiguous: " + source);
     }
     private static void field(DexIndex index, Mapping mapping, String source, String alias, String name, String expected, List<String> errors) {
         String resolved = alias == null ? null : mapping.resolveField(alias, name);

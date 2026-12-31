@@ -32,6 +32,9 @@ public class FileLoadOperation {
     }
 
     public void setMaxCdnParts(int v){
+        // Play 74941 no longer stores a fourth CDN counter in updateParams.
+        if (com.my.televip.obfuscate.resolve.Play74941.SHA.equals(
+                com.my.televip.obfuscate.RuntimeMappings.apkDigest())) return;
         XposedHelpers.setIntField(fileOperation, Obfuscate.getFieldName("FileLoadOperation", "maxCdnParts"), v);
     }
 
